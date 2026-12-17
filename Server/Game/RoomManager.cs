@@ -14,6 +14,10 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
     /// <summary>房號為 0000 到 9999 的 4 位數字。</summary>
     private const int RoomCodeCount = 10_000;
 
+    // 可選的時限（秒）；另外可設為 null 代表不限時。
+    private static readonly int[] TurnTimeLimits = [30, 60, 90];
+    private static readonly int[] VoteTimeLimits = [15, 30, 60];
+
     private readonly GameOptions _options = options.Value;
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
     private readonly ConcurrentDictionary<string, Room> _roomsByConnection = new();
@@ -33,7 +37,7 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
             }
 
             var code = RandomNumberGenerator.GetInt32(RoomCodeCount).ToString("D4");
-            room = new Room(code, player, _options);
+            room = new Room(code, player, _options, time);
         }
         while (!_rooms.TryAdd(room.Code, room));
 
@@ -99,6 +103,34 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
             return Joined(room, player) with { ReplacedConnectionId = replaced };
         }
     }
+
+    /// <summary>由房主在開始前設定每次行動的時限；null 代表不限時。</summary>
+    public IReadOnlyList<PlayerUpdate> SetTurnTimeLimit(string connectionId, int? seconds) =>
+        SetTimeLimit(connectionId, seconds, TurnTimeLimits, (room, limit) => room.TurnTimeLimit = limit);
+
+    /// <summary>由房主在開始前設定每題投票的時限；null 代表不限時。</summary>
+    public IReadOnlyList<PlayerUpdate> SetVoteTimeLimit(string connectionId, int? seconds) =>
+        SetTimeLimit(connectionId, seconds, VoteTimeLimits, (room, limit) => room.VoteTimeLimit = limit);
+
+    private IReadOnlyList<PlayerUpdate> SetTimeLimit(
+        string connectionId, int? seconds, int[] allowed, Action<Room, TimeSpan?> apply) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            if (room.HostPlayerId != player.Id)
+            {
+                throw new GameException(GameErrorCode.NotHost);
+            }
+            if (room.Phase != GamePhase.Lobby)
+            {
+                throw new GameException(GameErrorCode.GameAlreadyStarted);
+            }
+            if (seconds is { } value && !allowed.Contains(value))
+            {
+                throw new GameException(GameErrorCode.InvalidTimeLimit);
+            }
+
+            apply(room, seconds is { } limit ? TimeSpan.FromSeconds(limit) : null);
+        });
 
     public IReadOnlyList<PlayerUpdate> StartGame(string connectionId) =>
         WithPlayer(connectionId, (room, player) =>
@@ -233,6 +265,25 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
 
                 RemovePlayers(room, expired);
                 updates.AddRange(room.CreateUpdates());
+            }
+        }
+
+        return updates;
+    }
+
+    /// <summary>推進所有行動或投票已逾時的房間。</summary>
+    public IReadOnlyList<PlayerUpdate> AdvanceTimedOutRooms()
+    {
+        var updates = new List<PlayerUpdate>();
+
+        foreach (var room in _rooms.Values)
+        {
+            lock (room.Gate)
+            {
+                if (room.AdvanceIfTimedOut())
+                {
+                    updates.AddRange(room.CreateUpdates());
+                }
             }
         }
 

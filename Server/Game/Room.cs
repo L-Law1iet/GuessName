@@ -3,7 +3,7 @@ using Server.Contracts;
 namespace Server.Game;
 
 /// <summary>單一房間的狀態。所有成員都必須在持有 <see cref="Gate"/> 時存取。</summary>
-internal sealed class Room(string code, Player host, GameOptions options)
+internal sealed class Room(string code, Player host, GameOptions options, TimeProvider time)
 {
     private long _version;
     private int _lastQuestionId;
@@ -12,6 +12,9 @@ internal sealed class Room(string code, Player host, GameOptions options)
     /// <summary>本局已排定的最後名次；玩家中途離開不會讓後面的人遞補。</summary>
     private int _lastRank;
 
+    /// <summary>目前的行動或投票的截止時間；兩者不會同時進行。沒有在計時時為 null。</summary>
+    private DateTimeOffset? _deadline;
+
     public Lock Gate { get; } = new();
     public string Code { get; } = code;
     public GamePhase Phase { get; set; } = GamePhase.Lobby;
@@ -19,6 +22,12 @@ internal sealed class Room(string code, Player host, GameOptions options)
 
     /// <summary>依加入順序排列。清空後代表房間已關閉，不可再加入。</summary>
     public List<Player> Players { get; } = [host];
+
+    /// <summary>每次行動的時限，跨局保留；null 代表不限時。</summary>
+    public TimeSpan? TurnTimeLimit { get; set; }
+
+    /// <summary>每題投票的時限，跨局保留；null 代表不限時。</summary>
+    public TimeSpan? VoteTimeLimit { get; set; }
 
     /// <summary>目前行動玩家；非 Playing 階段為 null。</summary>
     public string? CurrentPlayerId { get; private set; }
@@ -33,8 +42,12 @@ internal sealed class Room(string code, Player host, GameOptions options)
         StartPlayingIfAllSubmitted();
     }
 
-    public void Ask(Player asker, string text) =>
+    public void Ask(Player asker, string text)
+    {
         CurrentQuestion = new Question(++_lastQuestionId, asker, text);
+        // 行動已完成，改為計算投票時間。
+        _deadline = time.GetUtcNow() + VoteTimeLimit;
+    }
 
     /// <summary>記錄回答；最後一票投出後會寫入歷史並輪到下一位。</summary>
     public void Vote(Player voter, bool isYes)
@@ -60,6 +73,38 @@ internal sealed class Room(string code, Player host, GameOptions options)
         {
             PassTurn();
         }
+    }
+
+    /// <summary>
+    /// 若目前的行動或投票已逾時，換下一位並回傳 true。
+    /// 投票逾時會以已收到的票結算，沒有回答的人視為棄權。
+    /// </summary>
+    public bool AdvanceIfTimedOut()
+    {
+        if (_deadline is not { } deadline || time.GetUtcNow() < deadline)
+        {
+            return false;
+        }
+
+        if (CurrentQuestion is { } question)
+        {
+            CompleteQuestion(question);
+            return true;
+        }
+
+        // 整輪都沒人行動時只保留最近一輪的逾時紀錄，避免閒置的房間讓歷史無限增長。
+        var idleRound = Players.Count;
+        if (_history.Count >= idleRound
+            && _history.TakeLast(idleRound).All(t => t.Kind == TurnKind.Timeout))
+        {
+            _history.RemoveAt(_history.Count - idleRound);
+        }
+
+        var player = Players.Find(p => p.Id == CurrentPlayerId)!;
+        _history.Add(new TurnResultDto(
+            TurnKind.Timeout, player.Id, player.Nickname, Text: "", YesCount: null, NoCount: null, IsCorrect: null));
+        PassTurn();
+        return true;
     }
 
     /// <summary>清除該局的所有資料，回到等待階段。</summary>
@@ -106,7 +151,11 @@ internal sealed class Room(string code, Player host, GameOptions options)
                 break;
 
             case GamePhase.Playing when !EndRoundIfDecided():
-                CurrentPlayerId = next?.Id;
+                // 離開的不是行動中的玩家時，不可重新計時。
+                if (next!.Id != CurrentPlayerId)
+                {
+                    StartTurn(next);
+                }
                 if (CurrentQuestion is { } question && leaving.Contains(question.Asker))
                 {
                     // 提問者離開，答案已經沒有意義，直接作廢。
@@ -134,11 +183,18 @@ internal sealed class Room(string code, Player host, GameOptions options)
         Phase = GamePhase.RoundOver;
         CurrentPlayerId = null;
         CurrentQuestion = null;
+        _deadline = null;
         return true;
     }
 
     private void PassTurn() =>
-        CurrentPlayerId = PlayersFromCurrent().Skip(1).First(p => !p.IsFinished).Id;
+        StartTurn(PlayersFromCurrent().Skip(1).First(p => !p.IsFinished));
+
+    private void StartTurn(Player player)
+    {
+        CurrentPlayerId = player.Id;
+        _deadline = time.GetUtcNow() + TurnTimeLimit;
+    }
 
     private void CompleteQuestionIfAllVoted()
     {
@@ -148,6 +204,12 @@ internal sealed class Room(string code, Player host, GameOptions options)
             return;
         }
 
+        CompleteQuestion(question);
+    }
+
+    /// <summary>將目前的票數寫入歷史，並輪到下一位。</summary>
+    private void CompleteQuestion(Question question)
+    {
         var yesCount = question.Votes.Values.Count(isYes => isYes);
         _history.Add(new TurnResultDto(
             TurnKind.Ask,
@@ -184,7 +246,7 @@ internal sealed class Room(string code, Player host, GameOptions options)
 
         _lastRank = 0;
         Phase = GamePhase.Playing;
-        CurrentPlayerId = Players[0].Id;
+        StartTurn(Players[0]);
     }
 
     /// <summary>為每位在線玩家各產生一份客製化狀態。</summary>
@@ -204,6 +266,11 @@ internal sealed class Room(string code, Player host, GameOptions options)
         HostPlayerId,
         options.MinPlayers,
         options.MaxPlayers,
+        (int?)TurnTimeLimit?.TotalSeconds,
+        (int?)VoteTimeLimit?.TotalSeconds,
+        _deadline is { } deadline
+            ? (int)Math.Max(0, (deadline - time.GetUtcNow()).TotalMilliseconds)
+            : null,
         [.. Players.Select(p => ToDto(p, viewerId))],
         CurrentPlayerId,
         // DTO 會在鎖外序列化，集合必須複製一份。

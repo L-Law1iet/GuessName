@@ -4,6 +4,7 @@ import { GameBoard } from './GameBoard'
 import { PlayerList } from './PlayerList'
 import { Ranking } from './Ranking'
 import { SubmitNameForm } from './SubmitNameForm'
+import { TimeLimit } from './TimeLimit'
 import { TurnHistory } from './TurnHistory'
 import { TurnPanel } from './TurnPanel'
 
@@ -14,9 +15,15 @@ const PHASE_LABELS: Record<GamePhase, string> = {
   RoundOver: '本局結束',
 }
 
+// 必須與後端 RoomManager 允許的選項一致。
+const TURN_TIME_LIMITS = [null, 30, 60, 90]
+const VOTE_TIME_LIMITS = [null, 15, 30, 60]
+
 interface RoomProps {
   room: RoomStateDto
   connected: boolean
+  onSetTurnTimeLimit: (seconds: number | null) => Promise<void>
+  onSetVoteTimeLimit: (seconds: number | null) => Promise<void>
   onStart: () => Promise<void>
   onSubmitName: (name: string) => Promise<void>
   onAsk: (text: string) => Promise<void>
@@ -29,6 +36,8 @@ interface RoomProps {
 export function Room({
   room,
   connected,
+  onSetTurnTimeLimit,
+  onSetVoteTimeLimit,
   onStart,
   onSubmitName,
   onAsk,
@@ -86,6 +95,22 @@ export function Room({
 
       {room.phase === 'Lobby' && (
         <footer>
+          <TimeLimit
+            label="行動時限"
+            options={TURN_TIME_LIMITS}
+            value={room.turnTimeLimitSeconds}
+            editable={isHost}
+            connected={connected}
+            onChange={onSetTurnTimeLimit}
+          />
+          <TimeLimit
+            label="投票時限"
+            options={VOTE_TIME_LIMITS}
+            value={room.voteTimeLimitSeconds}
+            editable={isHost}
+            connected={connected}
+            onChange={onSetVoteTimeLimit}
+          />
           {isHost && (
             <button
               type="button"

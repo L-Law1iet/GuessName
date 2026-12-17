@@ -18,6 +18,12 @@ public sealed class GameHub(RoomManager rooms, RoomNotifier notifier) : Hub<IGam
     public Task<HubResult> LeaveRoom() =>
         ExecuteAsync(() => rooms.LeaveRoom(Context.ConnectionId));
 
+    public Task<HubResult> SetTurnTimeLimit(int? seconds) =>
+        ExecuteAsync(() => rooms.SetTurnTimeLimit(Context.ConnectionId, seconds));
+
+    public Task<HubResult> SetVoteTimeLimit(int? seconds) =>
+        ExecuteAsync(() => rooms.SetVoteTimeLimit(Context.ConnectionId, seconds));
+
     public Task<HubResult> StartGame() =>
         ExecuteAsync(() => rooms.StartGame(Context.ConnectionId));
 

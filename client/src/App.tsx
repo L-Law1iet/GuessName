@@ -24,6 +24,8 @@ export function App() {
         <Room
           room={room}
           connected={connected}
+          onSetTurnTimeLimit={hub.setTurnTimeLimit}
+          onSetVoteTimeLimit={hub.setVoteTimeLimit}
           onStart={hub.startGame}
           onSubmitName={hub.submitName}
           onAsk={hub.askQuestion}

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { QuestionDto, RoomStateDto, TurnResultDto } from '../types/contracts'
 import { usePending } from '../usePending'
+import { Countdown } from './Countdown'
 
 interface TurnPanelProps {
   room: RoomStateDto
@@ -11,9 +12,14 @@ interface TurnPanelProps {
 }
 
 function describeTurn(turn: TurnResultDto) {
-  return turn.kind === 'Ask'
-    ? `「${turn.text}」的回答：是 ${turn.yesCount}、不是 ${turn.noCount}`
-    : `${turn.playerNickname} 猜「${turn.text}」，${turn.isCorrect ? '猜中了！' : '猜錯了。'}`
+  switch (turn.kind) {
+    case 'Ask':
+      return `「${turn.text}」的回答：是 ${turn.yesCount}、不是 ${turn.noCount}`
+    case 'Guess':
+      return `${turn.playerNickname} 猜「${turn.text}」，${turn.isCorrect ? '猜中了！' : '猜錯了。'}`
+    case 'Timeout':
+      return `${turn.playerNickname} 的時間到，自動跳過。`
+  }
 }
 
 export function TurnPanel({ room, connected, onAsk, onGuess, onVote }: TurnPanelProps) {
@@ -25,6 +31,10 @@ export function TurnPanel({ room, connected, onAsk, onGuess, onVote }: TurnPanel
   return (
     <section className="turn" aria-live="polite">
       {!question && lastTurn && <p className="last-turn">{describeTurn(lastTurn)}</p>}
+      {room.remainingMs !== null && (
+        // 每份新狀態都以後端的剩餘時間重新校正。
+        <Countdown key={room.version} remainingMs={room.remainingMs} />
+      )}
       {question ? (
         <Voting
           key={question.id}

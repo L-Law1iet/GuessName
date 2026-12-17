@@ -12,7 +12,7 @@ public class RoomStateMaskingTests
 
     public RoomStateMaskingTests()
     {
-        _room = new Room("ABCD", _alice, new GameOptions()) { Phase = GamePhase.Playing };
+        _room = new Room("ABCD", _alice, new GameOptions(), TimeProvider.System) { Phase = GamePhase.Playing };
         _room.Players.Add(_bob);
     }
 
@@ -46,7 +46,7 @@ public class RoomStateMaskingTests
     {
         // 由 Room 自行開局，讓 CurrentPlayerId 正確設定。
         var players = new[] { "A", "B", "C" }.Select((n, i) => new Player(n, $"c{i}")).ToArray();
-        var room = new Room("WXYZ", players[0], new GameOptions()) { Phase = GamePhase.Submitting };
+        var room = new Room("WXYZ", players[0], new GameOptions(), TimeProvider.System) { Phase = GamePhase.Submitting };
         room.Players.AddRange(players[1..]);
         Array.ForEach(players, p => room.SubmitName(p, $"name-{p.Nickname}"));
         players[1].IsFinished = true;

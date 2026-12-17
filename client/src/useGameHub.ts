@@ -38,6 +38,7 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   AlreadyVoted: '這題你已經回答過了。',
   NotRoundOver: '本局還沒結束。',
   NoRoomAvailable: '目前房間數已滿，請稍後再試。',
+  InvalidTimeLimit: '不支援這個時限。',
 }
 
 const CONNECTION_ERROR = '連線中斷，請稍後再試。'
@@ -169,6 +170,20 @@ export function useGameHub() {
     await invoke('StartGame')
   }, [invoke])
 
+  const setTurnTimeLimit = useCallback(
+    async (seconds: number | null) => {
+      await invoke('SetTurnTimeLimit', seconds)
+    },
+    [invoke],
+  )
+
+  const setVoteTimeLimit = useCallback(
+    async (seconds: number | null) => {
+      await invoke('SetVoteTimeLimit', seconds)
+    },
+    [invoke],
+  )
+
   const submitName = useCallback(
     async (name: string) => {
       await invoke('SubmitName', name)
@@ -218,6 +233,8 @@ export function useGameHub() {
     error,
     createRoom,
     joinRoom,
+    setTurnTimeLimit,
+    setVoteTimeLimit,
     startGame,
     submitName,
     askQuestion,

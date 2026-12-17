@@ -486,3 +486,31 @@ button:disabled {
   font-size: 1rem;
   letter-spacing: normal;
 }
+
+.time-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  font-weight: 600;
+}
+
+.time-limit button {
+  padding: 0.5rem 0.75rem;
+}
+
+.turn .countdown {
+  margin-bottom: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown strong {
+  color: var(--text);
+  font-size: 1.5rem;
+}
+
+.countdown.urgent,
+.countdown.urgent strong {
+  color: var(--alert);
+}

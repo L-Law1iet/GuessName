@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Server.Contracts;
 
 namespace Server.Tests;
@@ -145,6 +147,32 @@ public sealed class GameHubTests : IDisposable
 
         await host.WaitForAsync(s => s.Players.Count == 2);
         await host.WaitForAsync(s => s.Players.Count == 1);
+    }
+
+    [Fact]
+    public async Task Expired_turn_is_skipped_and_pushed_to_everyone()
+    {
+        var time = new ManualTime();
+        using var factory = _factory.WithWebHostBuilder(b => b
+            .ConfigureTestServices(s => s.AddSingleton<TimeProvider>(time)));
+        await using var a = await TestClient.ConnectAsync(factory);
+        await using var b = await TestClient.ConnectAsync(factory);
+        var room = await a.JoinAsync("CreateRoom", "Player-A");
+        await b.JoinAsync("JoinRoom", room.RoomCode, "Player-B");
+        await a.SendAsync("SetTurnTimeLimit", 30);
+        await a.SendAsync("StartGame");
+        await a.SendAsync("SubmitName", "Secret-A");
+        await b.SendAsync("SubmitName", "Secret-B");
+
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        foreach (var client in new[] { a, b })
+        {
+            var state = await client.WaitForAsync(s => s.History.Count == 1);
+            Assert.Equal(TurnKind.Timeout, state.History[0].Kind);
+            Assert.Equal(state.Players[1].Id, state.CurrentPlayerId);
+        }
+        Assert.All(a.RawStates, raw => Assert.DoesNotContain("Secret-B", raw));
     }
 
     [Fact]

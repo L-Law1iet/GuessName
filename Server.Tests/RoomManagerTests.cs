@@ -427,6 +427,229 @@ public class RoomManagerTests
         return AssignedNames(_rooms.SubmitName("c3", "Gamma"));
     }
 
+    private void PlayWithTimeLimit(int? seconds, int? voteSeconds = null)
+    {
+        var code = CreateRoom("c1", "甲");
+        _rooms.JoinRoom("c2", code, "乙");
+        _rooms.JoinRoom("c3", code, "丙");
+        _rooms.SetTurnTimeLimit("c1", seconds);
+        _rooms.SetVoteTimeLimit("c1", voteSeconds);
+        _rooms.StartGame("c1");
+        _rooms.SubmitName("c1", "孔子");
+        _rooms.SubmitName("c2", "孟子");
+        _rooms.SubmitName("c3", "老子");
+    }
+
+    [Fact]
+    public void SetTurnTimeLimit_accepts_only_listed_options_from_host_in_lobby()
+    {
+        var code = CreateRoom();
+        _rooms.JoinRoom("c2", code, "小華");
+
+        foreach (var seconds in new int?[] { 30, 60, 90, null })
+        {
+            Assert.All(_rooms.SetTurnTimeLimit("c1", seconds),
+                u => Assert.Equal(seconds, u.State.TurnTimeLimitSeconds));
+        }
+        foreach (var seconds in new[] { 0, -30, 45, int.MaxValue })
+        {
+            AssertError(GameErrorCode.InvalidTimeLimit, () => _rooms.SetTurnTimeLimit("c1", seconds));
+        }
+        AssertError(GameErrorCode.NotHost, () => _rooms.SetTurnTimeLimit("c2", 30));
+
+        _rooms.StartGame("c1");
+        AssertError(GameErrorCode.GameAlreadyStarted, () => _rooms.SetTurnTimeLimit("c1", 30));
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(90)]
+    public void Turn_is_skipped_exactly_when_time_runs_out(int seconds)
+    {
+        PlayWithTimeLimit(seconds);
+        _time.Advance(TimeSpan.FromSeconds(seconds - 1));
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var updates = _rooms.AdvanceTimedOutRooms();
+
+        Assert.Equal(3, updates.Count);
+        Assert.All(updates, u =>
+        {
+            Assert.Equal("乙", CurrentNickname(u.State));
+            Assert.Equal(seconds * 1000, u.State.RemainingMs);
+            Assert.Equal((TurnKind.Timeout, "甲"),
+                (Assert.Single(u.State.History).Kind, u.State.History[0].PlayerNickname));
+        });
+        AssertError(GameErrorCode.NotYourTurn, () => _rooms.GuessName("c1", "孔子"));
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+    }
+
+    [Fact]
+    public void Turns_never_expire_without_a_limit()
+    {
+        PlayWithTimeLimit(null);
+        _time.Advance(TimeSpan.FromDays(1));
+
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+        Assert.Null(_rooms.AskQuestion("c1", "問題")[0].State.RemainingMs);
+    }
+
+    [Fact]
+    public void Turn_limit_does_not_apply_to_voting_and_restarts_for_the_next_player()
+    {
+        PlayWithTimeLimit(30);
+        _time.Advance(TimeSpan.FromSeconds(20));
+        var asked = _rooms.AskQuestion("c1", "問題");
+        Assert.Null(asked[0].State.RemainingMs);
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+
+        _rooms.SubmitVote("c2", QuestionId(asked), true);
+        var state = _rooms.SubmitVote("c3", QuestionId(asked), true)[0].State;
+        Assert.Equal(("乙", 30_000), (CurrentNickname(state), state.RemainingMs));
+    }
+
+    [Fact]
+    public void SetVoteTimeLimit_has_its_own_options_and_defaults_to_unlimited()
+    {
+        Assert.Null(_rooms.CreateRoom("c1", "小明").Updates[0].State.VoteTimeLimitSeconds);
+
+        foreach (var seconds in new int?[] { 15, 30, 60, null })
+        {
+            var state = _rooms.SetVoteTimeLimit("c1", seconds)[0].State;
+            Assert.Equal((null, seconds), (state.TurnTimeLimitSeconds, state.VoteTimeLimitSeconds));
+        }
+        AssertError(GameErrorCode.InvalidTimeLimit, () => _rooms.SetVoteTimeLimit("c1", 90));
+        AssertError(GameErrorCode.InvalidTimeLimit, () => _rooms.SetTurnTimeLimit("c1", 15));
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void Expired_vote_is_settled_with_the_votes_received(int seconds)
+    {
+        PlayWithTimeLimit(90, seconds);
+        var asked = _rooms.AskQuestion("c1", "問題");
+        Assert.Equal(seconds * 1000, asked[0].State.RemainingMs);
+
+        _time.Advance(TimeSpan.FromSeconds(seconds - 1));
+        // 有人投票不會重新計時。
+        Assert.Equal(1000, _rooms.SubmitVote("c2", QuestionId(asked), true)[0].State.RemainingMs);
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var state = _rooms.AdvanceTimedOutRooms()[0].State;
+
+        var result = Assert.Single(state.History);
+        Assert.Equal((TurnKind.Ask, 1, 0), (result.Kind, result.YesCount, result.NoCount));
+        Assert.Null(state.CurrentQuestion);
+        Assert.Equal(("乙", 90_000), (CurrentNickname(state), state.RemainingMs));
+        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c3", QuestionId(asked), true));
+    }
+
+    [Fact]
+    public void Vote_limit_works_without_a_turn_limit_even_if_nobody_votes()
+    {
+        PlayWithTimeLimit(null, 15);
+        _time.Advance(TimeSpan.FromHours(1));
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+
+        _rooms.AskQuestion("c1", "問題");
+        _time.Advance(TimeSpan.FromSeconds(15));
+        var state = _rooms.AdvanceTimedOutRooms()[0].State;
+
+        Assert.Equal((0, 0), (state.History[0].YesCount, state.History[0].NoCount));
+        Assert.Equal(("乙", null), (CurrentNickname(state), state.RemainingMs));
+    }
+
+    [Fact]
+    public void Asker_leaving_during_vote_starts_a_fresh_turn_timer()
+    {
+        PlayWithTimeLimit(60, 15);
+        _rooms.AskQuestion("c1", "問題");
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        var state = _rooms.LeaveRoom("c1")[0].State;
+
+        Assert.Null(state.CurrentQuestion);
+        Assert.Equal(("乙", 60_000), (CurrentNickname(state), state.RemainingMs));
+    }
+
+    [Fact]
+    public void Reconnecting_player_receives_the_current_remaining_time()
+    {
+        var host = _rooms.CreateRoom("c1", "甲").Result;
+        _rooms.JoinRoom("c2", host.RoomCode, "乙");
+        _rooms.SetTurnTimeLimit("c1", 30);
+        _rooms.StartGame("c1");
+        _rooms.SubmitName("c1", "孔子");
+        _rooms.SubmitName("c2", "孟子");
+
+        _rooms.Disconnect("c1");
+        _time.Advance(TimeSpan.FromSeconds(12));
+        var state = _rooms.RejoinRoom("c3", host.RoomCode, host.SessionToken).Updates[0].State;
+
+        Assert.Equal(18_000, state.RemainingMs);
+    }
+
+    [Fact]
+    public void Other_players_leaving_keeps_the_timer_but_current_player_leaving_resets_it()
+    {
+        var code = CreateRoom("c1", "甲");
+        foreach (var i in new[] { 2, 3, 4 })
+        {
+            _rooms.JoinRoom($"c{i}", code, $"玩家{i}");
+        }
+        _rooms.SetTurnTimeLimit("c1", 30);
+        _rooms.StartGame("c1");
+        foreach (var i in new[] { 1, 2, 3, 4 })
+        {
+            _rooms.SubmitName($"c{i}", $"題目{i}");
+        }
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(20_000, _rooms.LeaveRoom("c4")[0].State.RemainingMs);
+
+        var state = _rooms.LeaveRoom("c1")[0].State;
+        Assert.Equal(("玩家2", 30_000), (CurrentNickname(state), state.RemainingMs));
+    }
+
+    [Fact]
+    public void Idle_room_keeps_only_one_round_of_timeouts_in_history()
+    {
+        PlayWithTimeLimit(30);
+        _rooms.GuessName("c1", "猜錯");
+
+        IReadOnlyList<PlayerUpdate> updates = [];
+        for (var i = 0; i < 20; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(30));
+            updates = _rooms.AdvanceTimedOutRooms();
+        }
+
+        Assert.Equal(
+            [TurnKind.Guess, TurnKind.Timeout, TurnKind.Timeout, TurnKind.Timeout],
+            updates[0].State.History.Select(h => h.Kind));
+    }
+
+    [Fact]
+    public void Timer_stops_at_round_over_and_limit_is_kept_for_the_next_round()
+    {
+        PlayWithTimeLimit(60);
+        _rooms.LeaveRoom("c3");
+        var over = Assert.Single(_rooms.LeaveRoom("c2")).State;
+        Assert.Equal(GamePhase.RoundOver, over.Phase);
+        Assert.Null(over.RemainingMs);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Empty(_rooms.AdvanceTimedOutRooms());
+
+        Assert.Equal(60, _rooms.PlayAgain("c1")[0].State.TurnTimeLimitSeconds);
+    }
+
     [Fact]
     public void Wrong_guess_is_recorded_and_passes_turn_without_revealing_name()
     {
@@ -610,12 +833,5 @@ public class RoomManagerTests
 
         Assert.Equal(_options.MaxPlayers - 1, results.Count(r => r is null));
         Assert.All(results.Where(r => r is not null), r => Assert.Equal(GameErrorCode.RoomFull, r));
-    }
-
-    private sealed class ManualTime : TimeProvider
-    {
-        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan by) => _now += by;
     }
 }

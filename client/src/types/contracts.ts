@@ -13,6 +13,12 @@ export interface RoomStateDto {
   hostPlayerId: string
   minPlayers: number
   maxPlayers: number
+  /** 每次行動（提問或猜名字）的時限；null 代表不限時。 */
+  turnTimeLimitSeconds: number | null
+  /** 每題投票的時限；null 代表不限時。 */
+  voteTimeLimitSeconds: number | null
+  /** 產生這份狀態時，目前的行動或投票剩餘的毫秒數；沒有在計時時為 null。 */
+  remainingMs: number | null
   /** 依加入順序排列，也就是回合順序。 */
   players: PlayerDto[]
   currentPlayerId: string | null
@@ -43,15 +49,16 @@ export interface QuestionDto {
 }
 
 // TurnResultDto.cs
-export type TurnKind = 'Ask' | 'Guess'
+export type TurnKind = 'Ask' | 'Guess' | 'Timeout'
 
 export interface TurnResultDto {
+  /** Timeout 代表行動時間用完，自動跳過（text 為空字串）。 */
   kind: TurnKind
   playerId: string
   /** 行動當下的暱稱；玩家之後離開房間仍可顯示。 */
   playerNickname: string
   text: string
-  /** 僅 Ask 有值。 */
+  /** 僅 Ask 有值；投票逾時未回答的人不計入任何一方。 */
   yesCount: number | null
   /** 僅 Ask 有值。 */
   noCount: number | null
@@ -83,6 +90,7 @@ export type GameErrorCode =
   | 'AlreadyVoted'
   | 'NotRoundOver'
   | 'NoRoomAvailable'
+  | 'InvalidTimeLimit'
 
 /** HubResult：error 為 null 代表成功。 */
 export interface HubResult {

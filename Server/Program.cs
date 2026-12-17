@@ -8,6 +8,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RoomManager>();
 builder.Services.AddSingleton<RoomNotifier>();
 builder.Services.AddHostedService<DisconnectedPlayerCleanup>();
+builder.Services.AddHostedService<TimeLimitMonitor>();
 builder.Services.AddSignalR();
 
 var app = builder.Build();
