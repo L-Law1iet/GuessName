@@ -38,14 +38,24 @@ npm run dev
 
 ## 使用 Docker
 
-前後端會打包成單一映像檔，由 ASP.NET Core 同時提供網頁與 SignalR：
+只想玩的話，不需要下載原始碼，一行指令就能啟動：
+
+```bash
+docker run --rm -p 8080:8080 ghcr.io/l-law1iet/guess-name
+```
+
+打開 <http://localhost:8080> 就能玩，同一個區域網路的人則使用 `http://<你的 IP>:8080`。支援 amd64 與 arm64。
+
+- 更新到最新版：`docker pull ghcr.io/l-law1iet/guess-name`
+- 固定版本：在名稱後面加上版本號，例如 `:1.1.0`、`:1.1` 或 `:1`
+- 覆寫遊戲設定：使用環境變數，例如 `-e Game__MaxPlayers=6`
+
+從原始碼自行建置：
 
 ```bash
 docker build -t guess-name .
 docker run --rm -p 8080:8080 guess-name
 ```
-
-打開 <http://localhost:8080> 就能玩。遊戲設定可以用環境變數覆寫，例如 `-e Game__MaxPlayers=6`。
 
 ## 專案結構
 
@@ -89,7 +99,7 @@ cd client && npx tsc --noEmit
 
 ### 發佈
 
-推送到 `main` 後，GitHub Actions 會先執行測試，通過後由 [semantic-release](https://semantic-release.gitbook.io/) 依 commit message 自動產生版本號、tag 與 [GitHub Release](https://github.com/L-Law1iet/GuessName/releases)。Commit message 的格式請見 [`CLAUDE.md`](CLAUDE.md)。
+推送到 `main` 後，GitHub Actions 會先執行測試，通過後由 [semantic-release](https://semantic-release.gitbook.io/) 依 commit message 自動產生版本號、tag 與 [GitHub Release](https://github.com/L-Law1iet/GuessName/releases)，並將 image 推送到 GitHub Container Registry。Commit message 的格式請見 [`CLAUDE.md`](CLAUDE.md)。
 
 ## 目前的限制
 

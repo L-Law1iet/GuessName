@@ -31,6 +31,14 @@ jobs:
       - run: npm run build
         working-directory: client
 
+      # 在發佈之前先確認 image 可以建置，並能提供網頁與 SignalR。
+      - name: 測試 Docker image
+        run: |
+          docker build -t guess-name .
+          docker run -d --name guess-name -p 8080:8080 guess-name
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/ | grep -q 'id="root"'
+          curl -fsS -X POST 'http://localhost:8080/gamehub/negotiate?negotiateVersion=1' | grep -q connectionToken
+
   # 測試通過後，依 commit message 決定版本號，建立 tag 與 GitHub Release。
   release:
     needs: test
@@ -39,6 +47,8 @@ jobs:
     concurrency: release
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,3 +62,41 @@ jobs:
       - run: npm run release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 有發佈新版本時，semantic-release 會在目前的 commit 建立 tag；沒有則為空。
+      - id: version
+        run: echo "tag=$(git tag --points-at HEAD --list 'v*')" >> "$GITHUB_OUTPUT"
+
+  # 只在產生新版本時，將 image 推送到 GitHub Container Registry。
+  image:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/l-law1iet/guess-name
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 登入 GHCR
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: 建置並推送
+        run: |
+          version="${TAG#v}"       # 1.2.3
+          minor="${version%.*}"    # 1.2
+          major="${version%%.*}"   # 1
+          docker buildx create --use
+          docker buildx build . \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$version" \
+            --tag "$IMAGE:$minor" \
+            --tag "$IMAGE:$major" \
+            --tag "$IMAGE:latest" \
+            --push
