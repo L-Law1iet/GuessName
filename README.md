@@ -60,6 +60,41 @@ docker build -t guess-name .
 docker run --rm -p 8080:8080 guess-name
 ```
 
+## 用 Tailscale Funnel 開放給外面的朋友
+
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) 可以把自己電腦上的遊戲公開到網際網路，並自動處理 HTTPS。不需要固定 IP 或設定路由器，朋友也不用安裝 Tailscale。
+
+1. 啟動遊戲，只開放給本機連線：
+
+   ```bash
+   docker run -d --name guess-name --restart unless-stopped \
+     -p 127.0.0.1:8080:8080 \
+     -e ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
+     ghcr.io/l-law1iet/guess-name
+   ```
+
+2. 開啟 Funnel（Linux 可能需要加上 `sudo`）。第一次使用時，請依畫面上的連結啟用功能：
+
+   ```bash
+   tailscale funnel --bg 8080
+   ```
+
+3. 用 `tailscale funnel status` 查看 `https://` 開頭的網址，分享給朋友。同一個區域網路的人也使用這個網址。
+
+啟動遊戲時，這兩個設定缺一不可：
+
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`：讓遊戲取得訪客真正的 IP。沒有設定的話，所有玩家會被當成同一個 IP，共用[流量限制](#流量限制)的額度。
+- `-p 127.0.0.1:8080:8080`：只接受本機的 Tailscale 轉發。寫成 `-p 8080:8080` 的話，區域網路的人可以繞過 Tailscale 直接連線，並偽造 IP 繞過限制。
+
+更新到最新版時，先執行以下指令，再重做步驟 1。進行中的遊戲會中斷，Funnel 不需要重新設定：
+
+```bash
+docker pull ghcr.io/l-law1iet/guess-name
+docker rm -f guess-name
+```
+
+停止對外公開：`tailscale funnel --https=443 off`
+
 ## 專案結構
 
 | 路徑 | 內容 |
