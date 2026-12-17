@@ -1,8 +1,4 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
-using System.Threading.Channels;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Server.Contracts;
@@ -161,63 +157,5 @@ public sealed class GameHubTests : IDisposable
         await second.JoinAsync("RejoinRoom", room.RoomCode, room.SessionToken);
 
         await first.Replaced.WaitAsync(Timeout);
-    }
-
-    private sealed class TestClient : IAsyncDisposable
-    {
-        private readonly Channel<RoomStateDto> _states = Channel.CreateUnbounded<RoomStateDto>();
-        private readonly TaskCompletionSource _replaced = new();
-
-        public HubConnection Connection { get; }
-        /// <summary>收到的原始 JSON，用來確認網路封包沒有外洩。</summary>
-        public ConcurrentQueue<string> RawStates { get; } = new();
-        public Task Replaced => _replaced.Task;
-
-        private TestClient(HubConnection connection)
-        {
-            Connection = connection;
-            connection.On<JsonElement>(nameof(IGameClient.RoomStateUpdated), json =>
-            {
-                RawStates.Enqueue(json.ToString());
-                _states.Writer.TryWrite(json.Deserialize<RoomStateDto>(JsonSerializerOptions.Web)!);
-            });
-            connection.On(nameof(IGameClient.SessionReplaced), () => _replaced.TrySetResult());
-        }
-
-        public static async Task<TestClient> ConnectAsync(WebApplicationFactory<Program> factory)
-        {
-            var client = new TestClient(new HubConnectionBuilder()
-                .WithUrl("http://localhost/gamehub", o =>
-                {
-                    o.Transports = HttpTransportType.LongPolling;
-                    o.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
-                })
-                .Build());
-            await client.Connection.StartAsync();
-            return client;
-        }
-
-        public async Task<JoinRoomResult> JoinAsync(string method, params object?[] args)
-        {
-            var result = await Connection.InvokeCoreAsync<HubResult<JoinRoomResult>>(method, args);
-            Assert.Null(result.Error);
-            return result.Data!;
-        }
-
-        /// <summary>依序讀取推播，直到出現符合條件的狀態。</summary>
-        public async Task<RoomStateDto> WaitForAsync(Func<RoomStateDto, bool> predicate)
-        {
-            using var cts = new CancellationTokenSource(Timeout);
-            await foreach (var state in _states.Reader.ReadAllAsync(cts.Token))
-            {
-                if (predicate(state))
-                {
-                    return state;
-                }
-            }
-            throw new InvalidOperationException("推播已結束");
-        }
-
-        public ValueTask DisposeAsync() => Connection.DisposeAsync();
     }
 }
