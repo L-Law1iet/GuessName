@@ -1,0 +1,309 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using Microsoft.Extensions.Options;
+using Server.Contracts;
+
+namespace Server.Game;
+
+/// <summary>
+/// 管理所有房間。字典負責跨房間的併發，單一房間內的變動則以 <see cref="Room.Gate"/> 序列化。
+/// 方法只回傳要推播的內容，實際傳送由 <see cref="RoomNotifier"/> 在鎖外進行。
+/// </summary>
+public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time)
+{
+    // 排除容易混淆的 0/O、1/I。
+    private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private const int CodeLength = 4;
+
+    private readonly GameOptions _options = options.Value;
+    private readonly ConcurrentDictionary<string, Room> _rooms = new();
+    private readonly ConcurrentDictionary<string, Room> _roomsByConnection = new();
+
+    public JoinOutcome CreateRoom(string connectionId, string? nickname)
+    {
+        var player = new Player(NormalizeNickname(nickname), connectionId);
+        EnsureNotInRoom(connectionId);
+
+        Room room;
+        do
+        {
+            room = new Room(RandomNumberGenerator.GetString(CodeAlphabet, CodeLength), player, _options);
+        }
+        while (!_rooms.TryAdd(room.Code, room));
+
+        lock (room.Gate)
+        {
+            _roomsByConnection[connectionId] = room;
+            return Joined(room, player);
+        }
+    }
+
+    public JoinOutcome JoinRoom(string connectionId, string? roomCode, string? nickname)
+    {
+        var player = new Player(NormalizeNickname(nickname), connectionId);
+        EnsureNotInRoom(connectionId);
+        var room = FindRoom(roomCode);
+
+        lock (room.Gate)
+        {
+            if (room.Players.Count == 0)
+            {
+                throw new GameException(GameErrorCode.RoomNotFound);
+            }
+            if (room.Phase != GamePhase.Lobby)
+            {
+                throw new GameException(GameErrorCode.GameAlreadyStarted);
+            }
+            if (room.Players.Count >= _options.MaxPlayers)
+            {
+                throw new GameException(GameErrorCode.RoomFull);
+            }
+            if (room.Players.Exists(p =>
+                string.Equals(p.Nickname, player.Nickname, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new GameException(GameErrorCode.NicknameTaken);
+            }
+
+            room.Players.Add(player);
+            _roomsByConnection[connectionId] = room;
+            return Joined(room, player);
+        }
+    }
+
+    /// <summary>以 session token 取回原本的座位；若舊連線還在，會由新連線取代。</summary>
+    public JoinOutcome RejoinRoom(string connectionId, string? roomCode, string? sessionToken)
+    {
+        EnsureNotInRoom(connectionId);
+        var room = FindRoom(roomCode);
+
+        lock (room.Gate)
+        {
+            var player = room.Players.Find(p => p.SessionToken == sessionToken)
+                ?? throw new GameException(GameErrorCode.SessionNotFound);
+
+            var replaced = player.ConnectionId;
+            if (replaced is not null)
+            {
+                _roomsByConnection.TryRemove(replaced, out _);
+            }
+
+            player.ConnectionId = connectionId;
+            player.DisconnectedAt = null;
+            _roomsByConnection[connectionId] = room;
+            return Joined(room, player) with { ReplacedConnectionId = replaced };
+        }
+    }
+
+    public IReadOnlyList<PlayerUpdate> StartGame(string connectionId) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            if (room.HostPlayerId != player.Id)
+            {
+                throw new GameException(GameErrorCode.NotHost);
+            }
+            if (room.Phase != GamePhase.Lobby)
+            {
+                throw new GameException(GameErrorCode.GameAlreadyStarted);
+            }
+            if (room.Players.Count(p => p.ConnectionId is not null) < _options.MinPlayers)
+            {
+                throw new GameException(GameErrorCode.NotEnoughPlayers);
+            }
+
+            room.Phase = GamePhase.Submitting;
+        });
+
+    /// <summary>送出自己出的題目，每人每局限一次。</summary>
+    public IReadOnlyList<PlayerUpdate> SubmitName(string connectionId, string? name) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            if (room.Phase != GamePhase.Submitting)
+            {
+                throw new GameException(GameErrorCode.NotSubmitting);
+            }
+            if (player.SubmittedName is not null)
+            {
+                throw new GameException(GameErrorCode.AlreadySubmitted);
+            }
+
+            room.SubmitName(player, NormalizeText(name, _options.MaxNameLength, GameErrorCode.InvalidName));
+        });
+
+    public IReadOnlyList<PlayerUpdate> AskQuestion(string connectionId, string? text) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            EnsureCanAct(room, player);
+            room.Ask(player, NormalizeText(text, _options.MaxQuestionLength, GameErrorCode.InvalidQuestion));
+        });
+
+    public IReadOnlyList<PlayerUpdate> GuessName(string connectionId, string? name) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            EnsureCanAct(room, player);
+            room.Guess(player, NormalizeText(name, _options.MaxNameLength, GameErrorCode.InvalidName));
+        });
+
+    /// <summary>結算後由房主重置房間，回到等待階段讓新玩家也能加入。</summary>
+    public IReadOnlyList<PlayerUpdate> PlayAgain(string connectionId) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            if (room.HostPlayerId != player.Id)
+            {
+                throw new GameException(GameErrorCode.NotHost);
+            }
+            if (room.Phase != GamePhase.RoundOver)
+            {
+                throw new GameException(GameErrorCode.NotRoundOver);
+            }
+
+            room.ResetToLobby();
+        });
+
+    /// <summary>回答目前的問題。已猜中的玩家也要投票，每題限投一次。</summary>
+    public IReadOnlyList<PlayerUpdate> SubmitVote(string connectionId, int questionId, bool isYes) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            if (room.CurrentQuestion is not { } question || question.Id != questionId)
+            {
+                throw new GameException(GameErrorCode.QuestionClosed);
+            }
+            if (question.Asker == player)
+            {
+                throw new GameException(GameErrorCode.CannotVoteOwnQuestion);
+            }
+            if (question.Votes.ContainsKey(player.Id))
+            {
+                throw new GameException(GameErrorCode.AlreadyVoted);
+            }
+
+            room.Vote(player, isYes);
+        });
+
+    public IReadOnlyList<PlayerUpdate> LeaveRoom(string connectionId) =>
+        WithPlayer(connectionId, (room, player) =>
+        {
+            _roomsByConnection.TryRemove(connectionId, out _);
+            RemovePlayers(room, [player]);
+        });
+
+    /// <summary>標記斷線並保留座位，逾時後才由 <see cref="RemoveExpiredPlayers"/> 移除。</summary>
+    public IReadOnlyList<PlayerUpdate> Disconnect(string connectionId)
+    {
+        // 從未入房、已離開，或已被新連線取代。
+        if (!_roomsByConnection.TryRemove(connectionId, out var room))
+        {
+            return [];
+        }
+
+        lock (room.Gate)
+        {
+            var player = room.Players.Find(p => p.ConnectionId == connectionId);
+            if (player is null)
+            {
+                return [];
+            }
+
+            player.ConnectionId = null;
+            player.DisconnectedAt = time.GetUtcNow();
+            return room.CreateUpdates();
+        }
+    }
+
+    /// <summary>移除斷線逾時的玩家，沒有人的房間會一併關閉。</summary>
+    public IReadOnlyList<PlayerUpdate> RemoveExpiredPlayers()
+    {
+        var deadline = time.GetUtcNow() - _options.DisconnectGracePeriod;
+        var updates = new List<PlayerUpdate>();
+
+        foreach (var room in _rooms.Values)
+        {
+            lock (room.Gate)
+            {
+                var expired = room.Players.FindAll(p => p.DisconnectedAt <= deadline);
+                if (expired.Count == 0)
+                {
+                    continue;
+                }
+
+                RemovePlayers(room, expired);
+                updates.AddRange(room.CreateUpdates());
+            }
+        }
+
+        return updates;
+    }
+
+    private IReadOnlyList<PlayerUpdate> WithPlayer(string connectionId, Action<Room, Player> action)
+    {
+        if (!_roomsByConnection.TryGetValue(connectionId, out var room))
+        {
+            throw new GameException(GameErrorCode.NotInRoom);
+        }
+
+        lock (room.Gate)
+        {
+            var player = room.Players.Find(p => p.ConnectionId == connectionId)
+                ?? throw new GameException(GameErrorCode.NotInRoom);
+            action(room, player);
+            return room.CreateUpdates();
+        }
+    }
+
+    /// <summary>提問與猜名字共用的前提：輪到自己，且沒有進行中的投票。</summary>
+    private static void EnsureCanAct(Room room, Player player)
+    {
+        if (room.Phase != GamePhase.Playing)
+        {
+            throw new GameException(GameErrorCode.NotPlaying);
+        }
+        if (room.CurrentPlayerId != player.Id)
+        {
+            throw new GameException(GameErrorCode.NotYourTurn);
+        }
+        if (room.CurrentQuestion is not null)
+        {
+            throw new GameException(GameErrorCode.QuestionPending);
+        }
+    }
+
+    private void RemovePlayers(Room room, IReadOnlyCollection<Player> players)
+    {
+        room.Remove(players);
+        if (room.Players.Count == 0)
+        {
+            _rooms.TryRemove(room.Code, out _);
+        }
+    }
+
+    private static JoinOutcome Joined(Room room, Player player) =>
+        new(new JoinRoomResult(room.Code, player.Id, player.SessionToken), room.CreateUpdates());
+
+    private void EnsureNotInRoom(string connectionId)
+    {
+        if (_roomsByConnection.ContainsKey(connectionId))
+        {
+            throw new GameException(GameErrorCode.AlreadyInRoom);
+        }
+    }
+
+    private Room FindRoom(string? roomCode) =>
+        _rooms.GetValueOrDefault(roomCode?.Trim().ToUpperInvariant() ?? "")
+            ?? throw new GameException(GameErrorCode.RoomNotFound);
+
+    private string NormalizeNickname(string? nickname) =>
+        NormalizeText(nickname, _options.MaxNicknameLength, GameErrorCode.InvalidNickname);
+
+    private static string NormalizeText(string? text, int maxLength, GameErrorCode error)
+    {
+        var trimmed = text?.Trim() ?? "";
+        return trimmed.Length > 0 && trimmed.Length <= maxLength
+            ? trimmed
+            : throw new GameException(error);
+    }
+}
+
+/// <param name="ReplacedConnectionId">被這次重新加入擠掉的舊連線。</param>
+public sealed record JoinOutcome(
+    JoinRoomResult Result,
+    IReadOnlyList<PlayerUpdate> Updates,
+    string? ReplacedConnectionId = null);
