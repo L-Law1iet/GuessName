@@ -1,0 +1,82 @@
+# 猜名字
+
+多人連線的猜名字派對遊戲。每個人頭上都貼著一個人名，大家都看得到，只有你自己看不到。輪流問是非題，猜出自己是誰。
+
+## 遊戲規則
+
+1. 一位玩家建立房間，其他人輸入 4 碼房號加入（2 到 10 人），由房主開始遊戲。
+2. 每個人寫下一個人名，系統隨機分配，不會有人抽到自己出的題目。
+3. 輪到你時，選擇一種行動：
+   - **提問**：問一個是非題，由其他所有玩家回答「是」或「不是」。
+   - **猜名字**：猜中就完成遊戲，猜錯則換下一位。不分大小寫，並忽略前後空白。
+4. 依猜中順序排名次。只剩一人還沒猜中時該局結束，公開所有題目。
+
+斷線後 30 秒內回來（包含重新整理頁面）可以繼續玩，超過就會被移出房間。
+
+## 開始使用
+
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download) 和 [Node.js](https://nodejs.org/) 22.12 以上。
+
+啟動後端（<http://localhost:5080>）：
+
+```bash
+cd Server
+dotnet run
+```
+
+另開一個終端機啟動前端：
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+打開 <http://localhost:5173> 就能玩。想自己測試多人遊戲，可以開多個分頁，每個分頁都是不同的玩家。
+
+要讓同一個區域網路的人加入，改用 `npm run dev -- --host` 啟動前端，再把畫面上顯示的 Network 網址分享給他們。
+
+## 專案結構
+
+| 路徑 | 內容 |
+| --- | --- |
+| `Server/Contracts/` | DTO 與 `IGameClient`，前後端溝通格式的單一事實來源 |
+| `Server/Game/` | 房間管理、錯排分配與遊戲規則 |
+| `Server/Hubs/` | SignalR Hub、狀態推播與斷線清理 |
+| `Server.Tests/` | xUnit 單元測試與 SignalR 整合測試 |
+| `client/` | Vite + React + TypeScript 前端 |
+
+### 設計重點
+
+- **不會洩漏答案**：後端替每位玩家各自產生狀態。在你猜中或該局結束前，你的題目不會出現在送給你的封包裡，打開開發者工具也看不到。
+- **前後端型別同步**：修改 `Server/Contracts/` 後，必須一併更新 `client/src/types/contracts.ts`。
+
+## 設定
+
+可以在 `Server/appsettings.json` 加入 `Game` 區段來覆寫預設值：
+
+```json
+{
+  "Game": {
+    "MaxPlayers": 10,
+    "DisconnectGracePeriod": "00:00:30"
+  }
+}
+```
+
+所有選項請見 [`GameOptions.cs`](Server/Game/GameOptions.cs)。文字長度上限在前端也有一份，修改時要一起調整。
+
+## 開發
+
+提交前請確認以下指令全數通過：
+
+```bash
+dotnet build
+dotnet test
+cd client && npx tsc --noEmit
+```
+
+## 目前的限制
+
+- 房間只存在記憶體中，後端重新啟動後，進行中的遊戲會消失。
+- 尚未提供正式部署設定。部署時需要自行提供前端靜態檔案，並將 `/gamehub`（包含 WebSocket）轉發到後端。
