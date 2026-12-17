@@ -514,3 +514,21 @@ button:disabled {
 .countdown.urgent strong {
   color: var(--alert);
 }
+
+/* 圖示 28px 加上內距，觸控範圍為 48px */
+.github-link {
+  display: block;
+  width: fit-content;
+  margin: 2rem auto 0;
+  padding: 10px;
+  border-radius: 50%;
+  color: var(--text-soft);
+}
+
+.github-link:hover {
+  color: var(--note);
+}
+
+.github-link svg {
+  display: block;
+}

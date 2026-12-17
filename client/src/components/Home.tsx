@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { usePending } from '../usePending'
+import { GitHubLink } from './GitHubLink'
 
 interface HomeProps {
   connected: boolean
@@ -62,6 +63,8 @@ export function Home({ connected, onCreate, onJoin }: HomeProps) {
           建立新房間
         </button>
       </form>
+
+      <GitHubLink />
     </section>
   )
 }
