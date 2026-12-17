@@ -12,6 +12,13 @@ builder.Services.AddSignalR();
 
 var app = builder.Build();
 
+// 正式環境由後端直接提供前端檔案；開發時由 Vite 提供，wwwroot 不存在。
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.MapHub<GameHub>("/gamehub");
 
 app.Run();

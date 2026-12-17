@@ -36,6 +36,17 @@ npm run dev
 
 要讓同一個區域網路的人加入，改用 `npm run dev -- --host` 啟動前端，再把畫面上顯示的 Network 網址分享給他們。
 
+## 使用 Docker
+
+前後端會打包成單一映像檔，由 ASP.NET Core 同時提供網頁與 SignalR：
+
+```bash
+docker build -t guess-name .
+docker run --rm -p 8080:8080 guess-name
+```
+
+打開 <http://localhost:8080> 就能玩。遊戲設定可以用環境變數覆寫，例如 `-e Game__MaxPlayers=6`。
+
 ## 專案結構
 
 | 路徑 | 內容 |
@@ -79,7 +90,8 @@ cd client && npx tsc --noEmit
 ## 目前的限制
 
 - 房間只存在記憶體中，後端重新啟動後，進行中的遊戲會消失。
-- 尚未提供正式部署設定。部署時需要自行提供前端靜態檔案，並將 `/gamehub`（包含 WebSocket）轉發到後端。
+- 只能執行單一執行個體。房間不會在多個容器之間共享，同房玩家若連到不同容器就無法一起玩。
+- 應用程式本身只提供 HTTP。公開到網際網路時，請在前面放置處理 HTTPS 的反向代理，並允許 `/gamehub` 的 WebSocket 連線。
 
 ## 授權
 
