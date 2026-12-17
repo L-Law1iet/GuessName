@@ -1,0 +1,12 @@
+{
+  "name": "guess-name",
+  "private": true,
+  "description": "僅供發佈工具使用；前端套件在 client/",
+  "license": "MIT",
+  "scripts": {
+    "release": "semantic-release"
+  },
+  "devDependencies": {
+    "semantic-release": "^26.0.2"
+  }
+}

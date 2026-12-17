@@ -87,6 +87,10 @@ dotnet test
 cd client && npx tsc --noEmit
 ```
 
+### 發佈
+
+推送到 `main` 後，GitHub Actions 會先執行測試，通過後由 [semantic-release](https://semantic-release.gitbook.io/) 依 commit message 自動產生版本號、tag 與 [GitHub Release](https://github.com/L-Law1iet/GuessName/releases)。Commit message 的格式請見 [`CLAUDE.md`](CLAUDE.md)。
+
 ## 目前的限制
 
 - 房間只存在記憶體中，後端重新啟動後，進行中的遊戲會消失。
