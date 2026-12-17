@@ -10,6 +10,9 @@ public sealed class RoomNotifier(IHubContext<GameHub, IGameClient> hub)
     public Task PublishAsync(IReadOnlyList<PlayerUpdate> updates) =>
         Task.WhenAll(updates.Select(u => hub.Clients.Client(u.ConnectionId).RoomStateUpdated(u.State)));
 
+    public Task RoomClosedAsync(IReadOnlyList<string> connectionIds) =>
+        hub.Clients.Clients(connectionIds).RoomClosed();
+
     public Task SessionReplacedAsync(string connectionId) =>
         hub.Clients.Client(connectionId).SessionReplaced();
 }

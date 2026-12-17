@@ -15,11 +15,13 @@ internal sealed class TestClient : IAsyncDisposable
 
     private readonly Channel<RoomStateDto> _states = Channel.CreateUnbounded<RoomStateDto>();
     private readonly TaskCompletionSource _replaced = new();
+    private readonly TaskCompletionSource _closed = new();
 
     public HubConnection Connection { get; }
     /// <summary>收到的原始 JSON，用來確認網路封包沒有外洩。</summary>
     public ConcurrentQueue<string> RawStates { get; } = new();
     public Task Replaced => _replaced.Task;
+    public Task Closed => _closed.Task;
 
     private TestClient(HubConnection connection)
     {
@@ -30,15 +32,21 @@ internal sealed class TestClient : IAsyncDisposable
             _states.Writer.TryWrite(json.Deserialize<RoomStateDto>(JsonSerializerOptions.Web)!);
         });
         connection.On(nameof(IGameClient.SessionReplaced), () => _replaced.TrySetResult());
+        connection.On(nameof(IGameClient.RoomClosed), () => _closed.TrySetResult());
     }
 
-    public static async Task<TestClient> ConnectAsync(WebApplicationFactory<Program> factory)
+    public static async Task<TestClient> ConnectAsync(
+        WebApplicationFactory<Program> factory, string? ip = null)
     {
         var client = new TestClient(new HubConnectionBuilder()
             .WithUrl("http://localhost/gamehub", o =>
             {
                 o.Transports = HttpTransportType.LongPolling;
                 o.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                if (ip is not null)
+                {
+                    o.Headers["X-Forwarded-For"] = ip;
+                }
             })
             .Build());
         await client.Connection.StartAsync();

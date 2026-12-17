@@ -3,7 +3,7 @@ using Server.Contracts;
 namespace Server.Game;
 
 /// <summary>單一房間的狀態。所有成員都必須在持有 <see cref="Gate"/> 時存取。</summary>
-internal sealed class Room(string code, Player host, GameOptions options, TimeProvider time)
+internal sealed class Room(string code, string creatorKey, Player host, GameOptions options, TimeProvider time)
 {
     private long _version;
     private int _lastQuestionId;
@@ -17,11 +17,19 @@ internal sealed class Room(string code, Player host, GameOptions options, TimePr
 
     public Lock Gate { get; } = new();
     public string Code { get; } = code;
+
+    /// <summary>建立者的 IP 分組鍵，用來計算每個 IP 擁有的房間數；即使建立者離開也不變。</summary>
+    public string CreatorKey { get; } = creatorKey;
     public GamePhase Phase { get; set; } = GamePhase.Lobby;
     public string HostPlayerId { get; private set; } = host.Id;
 
     /// <summary>依加入順序排列。清空後代表房間已關閉，不可再加入。</summary>
     public List<Player> Players { get; } = [host];
+
+    /// <summary>最後一次由玩家主動操作的時間；斷線與逾時自動換人不算。</summary>
+    public DateTimeOffset LastActivityAt { get; private set; } = time.GetUtcNow();
+
+    public void Touch() => LastActivityAt = time.GetUtcNow();
 
     /// <summary>每次行動的時限，跨局保留；null 代表不限時。</summary>
     public TimeSpan? TurnTimeLimit { get; set; }

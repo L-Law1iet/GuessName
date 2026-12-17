@@ -77,18 +77,37 @@ docker run --rm -p 8080:8080 guess-name
 
 ## 設定
 
-可以在 `Server/appsettings.json` 加入 `Game` 區段來覆寫預設值：
+可以在 `Server/appsettings.json` 加入 `Game` 與 `RateLimit` 區段來覆寫預設值：
 
 ```json
 {
   "Game": {
     "MaxPlayers": 10,
+    "MaxRooms": 20,
+    "RoomIdleTimeout": "00:30:00",
     "DisconnectGracePeriod": "00:00:30"
+  },
+  "RateLimit": {
+    "RoomCreationsPerMinute": 5,
+    "ConnectionsPerMinute": 60
   }
 }
 ```
 
-所有選項請見 [`GameOptions.cs`](Server/Game/GameOptions.cs)。文字長度上限在前端也有一份，修改時要一起調整。
+所有選項請見 [`GameOptions.cs`](Server/Game/GameOptions.cs) 與 [`RateLimitOptions.cs`](Server/RateLimiting/RateLimitOptions.cs)。文字長度上限在前端也有一份，修改時要一起調整。
+
+### 流量限制
+
+| 限制 | 預設值 |
+| --- | --- |
+| 同時存在的房間 | 20 間 |
+| 沒有玩家操作的房間 | 30 分鐘後自動關閉 |
+| 單一 IP 建立房間 | 每分鐘 5 次，同時最多 3 間 |
+| 單一 IP 輸入不存在的房號 | 每 10 分鐘 10 次，超過後暫時不能加入任何房間 |
+| 單一 IP 建立連線 | 每分鐘 60 次 |
+| 暱稱／題目／問題長度 | 12／30／50 字 |
+
+**放在反向代理後面時，必須設定環境變數 `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`**，並由代理設定 `X-Forwarded-For`。否則所有玩家看起來都來自代理的 IP，會共用同一份額度，也會一起被鎖住。反過來，直接對外公開時不要啟用，否則任何人都能偽造 IP 來繞過限制。
 
 ## 開發
 

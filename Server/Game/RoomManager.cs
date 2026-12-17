@@ -18,28 +18,20 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
     private static readonly int[] TurnTimeLimits = [30, 60, 90];
     private static readonly int[] VoteTimeLimits = [15, 30, 60];
 
+    /// <summary>讓「檢查數量」與「新增房間」不可分割，避免同時建立時超過上限。</summary>
+    private readonly Lock _createGate = new();
+
     private readonly GameOptions _options = options.Value;
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
     private readonly ConcurrentDictionary<string, Room> _roomsByConnection = new();
 
-    public JoinOutcome CreateRoom(string connectionId, string? nickname)
+    /// <param name="creatorKey">建立者的 IP 分組鍵。</param>
+    public JoinOutcome CreateRoom(string connectionId, string? nickname, string creatorKey)
     {
         var player = new Player(NormalizeNickname(nickname), connectionId);
         EnsureNotInRoom(connectionId);
 
-        Room room;
-        do
-        {
-            // 房號用完時若繼續抽，會陷入無窮迴圈。
-            if (_rooms.Count >= RoomCodeCount)
-            {
-                throw new GameException(GameErrorCode.NoRoomAvailable);
-            }
-
-            var code = RandomNumberGenerator.GetInt32(RoomCodeCount).ToString("D4");
-            room = new Room(code, player, _options, time);
-        }
-        while (!_rooms.TryAdd(room.Code, room));
+        var room = AddRoom(player, creatorKey);
 
         lock (room.Gate)
         {
@@ -48,11 +40,37 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         }
     }
 
+    private Room AddRoom(Player host, string creatorKey)
+    {
+        lock (_createGate)
+        {
+            // 同時確保一定還有空的房號，下面的迴圈才會結束。
+            if (_rooms.Count >= Math.Min(_options.MaxRooms, RoomCodeCount))
+            {
+                throw new GameException(GameErrorCode.NoRoomAvailable);
+            }
+            if (_rooms.Values.Count(r => r.CreatorKey == creatorKey) >= _options.MaxRoomsPerIp)
+            {
+                throw new GameException(GameErrorCode.TooManyOpenRooms);
+            }
+
+            while (true)
+            {
+                var code = RandomNumberGenerator.GetInt32(RoomCodeCount).ToString("D4");
+                var room = new Room(code, creatorKey, host, _options, time);
+                if (_rooms.TryAdd(code, room))
+                {
+                    return room;
+                }
+            }
+        }
+    }
+
     public JoinOutcome JoinRoom(string connectionId, string? roomCode, string? nickname)
     {
         var player = new Player(NormalizeNickname(nickname), connectionId);
         EnsureNotInRoom(connectionId);
-        var room = FindRoom(roomCode);
+        var room = FindRoom(roomCode) ?? throw new GameException(GameErrorCode.RoomNotFound);
 
         lock (room.Gate)
         {
@@ -80,11 +98,14 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         }
     }
 
-    /// <summary>以 session token 取回原本的座位；若舊連線還在，會由新連線取代。</summary>
+    /// <summary>
+    /// 以 session token 取回原本的座位；若舊連線還在，會由新連線取代。
+    /// 房間不存在與憑證錯誤回傳相同的錯誤，避免被用來探測哪些房號存在。
+    /// </summary>
     public JoinOutcome RejoinRoom(string connectionId, string? roomCode, string? sessionToken)
     {
         EnsureNotInRoom(connectionId);
-        var room = FindRoom(roomCode);
+        var room = FindRoom(roomCode) ?? throw new GameException(GameErrorCode.SessionNotFound);
 
         lock (room.Gate)
         {
@@ -271,6 +292,33 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         return updates;
     }
 
+    /// <summary>關閉閒置過久的房間，回傳仍在線、需要通知的連線。</summary>
+    public IReadOnlyList<string> CloseIdleRooms()
+    {
+        var deadline = time.GetUtcNow() - _options.RoomIdleTimeout;
+        var connections = new List<string>();
+
+        foreach (var room in _rooms.Values)
+        {
+            lock (room.Gate)
+            {
+                if (room.LastActivityAt > deadline)
+                {
+                    continue;
+                }
+
+                foreach (var connectionId in room.Players.Select(p => p.ConnectionId).OfType<string>())
+                {
+                    _roomsByConnection.TryRemove(connectionId, out _);
+                    connections.Add(connectionId);
+                }
+                RemovePlayers(room, [.. room.Players]);
+            }
+        }
+
+        return connections;
+    }
+
     /// <summary>推進所有行動或投票已逾時的房間。</summary>
     public IReadOnlyList<PlayerUpdate> AdvanceTimedOutRooms()
     {
@@ -302,6 +350,7 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
             var player = room.Players.Find(p => p.ConnectionId == connectionId)
                 ?? throw new GameException(GameErrorCode.NotInRoom);
             action(room, player);
+            room.Touch();
             return room.CreateUpdates();
         }
     }
@@ -332,8 +381,11 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         }
     }
 
-    private static JoinOutcome Joined(Room room, Player player) =>
-        new(new JoinRoomResult(room.Code, player.Id, player.SessionToken), room.CreateUpdates());
+    private static JoinOutcome Joined(Room room, Player player)
+    {
+        room.Touch();
+        return new(new JoinRoomResult(room.Code, player.Id, player.SessionToken), room.CreateUpdates());
+    }
 
     private void EnsureNotInRoom(string connectionId)
     {
@@ -343,9 +395,8 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         }
     }
 
-    private Room FindRoom(string? roomCode) =>
-        _rooms.GetValueOrDefault(roomCode?.Trim() ?? "")
-            ?? throw new GameException(GameErrorCode.RoomNotFound);
+    private Room? FindRoom(string? roomCode) =>
+        _rooms.GetValueOrDefault(roomCode?.Trim() ?? "");
 
     private string NormalizeNickname(string? nickname) =>
         NormalizeText(nickname, _options.MaxNicknameLength, GameErrorCode.InvalidNickname);

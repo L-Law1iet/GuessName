@@ -23,7 +23,7 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   GameAlreadyStarted: '這個房間的遊戲已經開始了。',
   AlreadyInRoom: '你已經在房間裡了。',
   NotInRoom: '你已經不在這個房間裡了。',
-  SessionNotFound: '離線太久，座位已經釋出，請重新加入。',
+  SessionNotFound: '房間已經關閉，或離線太久座位已釋出，請重新加入。',
   NotHost: '只有房主可以進行這個操作。',
   NotEnoughPlayers: '在線人數不足，還不能開始。',
   NotSubmitting: '現在不是出題階段。',
@@ -31,7 +31,7 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   AlreadySubmitted: '你已經出過題了。',
   NotPlaying: '遊戲目前不在進行中。',
   NotYourTurn: '還沒輪到你。',
-  InvalidQuestion: '問題需為 1 到 100 個字。',
+  InvalidQuestion: '問題需為 1 到 50 個字。',
   QuestionPending: '上一個問題還在投票。',
   QuestionClosed: '這個問題的投票已經結束。',
   CannotVoteOwnQuestion: '不能回答自己的問題。',
@@ -39,6 +39,9 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   NotRoundOver: '本局還沒結束。',
   NoRoomAvailable: '目前房間數已滿，請稍後再試。',
   InvalidTimeLimit: '不支援這個時限。',
+  TooManyRoomCreations: '建立房間太頻繁，請等一分鐘再試。',
+  TooManyOpenRooms: '你的網路已經開了太多房間，請先離開不用的房間。',
+  TooManyWrongRoomCodes: '輸入錯誤的房號太多次，請十分鐘後再試。',
 }
 
 const CONNECTION_ERROR = '連線中斷，請稍後再試。'
@@ -82,9 +85,15 @@ export function useGameHub() {
         setRoom(null)
         setError('你已經在另一個分頁回到遊戲，這個分頁已離開房間。')
       },
+      RoomClosed() {
+        clearSession()
+        setRoom(null)
+        setError('房間太久沒有人操作，已經自動關閉。')
+      },
     }
     connection.on('RoomStateUpdated', handlers.RoomStateUpdated)
     connection.on('SessionReplaced', handlers.SessionReplaced)
+    connection.on('RoomClosed', handlers.RoomClosed)
 
     // 每次連上（含重新連線）都是新的 connection id，需以憑證取回座位。
     async function resumeSession() {
@@ -98,9 +107,7 @@ export function useGameHub() {
         if (result.error !== null) {
           clearSession()
           setRoom(null)
-          setError(
-            result.error === 'RoomNotFound' ? '原本的房間已經關閉。' : ERROR_MESSAGES[result.error],
-          )
+          setError(ERROR_MESSAGES[result.error])
         }
       }
       setStatus('connected')

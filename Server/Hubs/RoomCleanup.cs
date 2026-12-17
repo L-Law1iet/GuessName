@@ -3,12 +3,12 @@ using Server.Game;
 
 namespace Server.Hubs;
 
-/// <summary>定期移除斷線逾時的玩家並通知同房其他人。</summary>
-public sealed class DisconnectedPlayerCleanup(
+/// <summary>定期移除斷線逾時的玩家、關閉閒置過久的房間，並通知受影響的人。</summary>
+public sealed class RoomCleanup(
     RoomManager rooms,
     RoomNotifier notifier,
     IOptions<GameOptions> options,
-    ILogger<DisconnectedPlayerCleanup> logger) : BackgroundService
+    ILogger<RoomCleanup> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -18,10 +18,11 @@ public sealed class DisconnectedPlayerCleanup(
             try
             {
                 await notifier.PublishAsync(rooms.RemoveExpiredPlayers());
+                await notifier.RoomClosedAsync(rooms.CloseIdleRooms());
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "清理斷線玩家時發生錯誤");
+                logger.LogError(ex, "清理房間時發生錯誤");
             }
         }
     }

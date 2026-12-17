@@ -1,13 +1,18 @@
 using Server.Game;
 using Server.Hubs;
+using Server.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<GameOptions>(builder.Configuration.GetSection("Game"));
+builder.Services.Configure<RateLimitOptions>(builder.Configuration.GetSection("RateLimit"));
+builder.Services.AddRateLimiter(ConnectionRateLimit.AddPolicy);
+builder.Services.AddSingleton<RoomCreationLimiter>();
+builder.Services.AddSingleton<RoomCodeGuard>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RoomManager>();
 builder.Services.AddSingleton<RoomNotifier>();
-builder.Services.AddHostedService<DisconnectedPlayerCleanup>();
+builder.Services.AddHostedService<RoomCleanup>();
 builder.Services.AddHostedService<TimeLimitMonitor>();
 builder.Services.AddSignalR();
 
@@ -20,7 +25,8 @@ if (Directory.Exists(app.Environment.WebRootPath))
     app.UseStaticFiles();
 }
 
-app.MapHub<GameHub>("/gamehub");
+app.UseRateLimiter();
+app.MapHub<GameHub>("/gamehub").RequireRateLimiting(ConnectionRateLimit.PolicyName);
 
 app.Run();
 

@@ -8,4 +8,7 @@ public interface IGameClient
 
     /// <summary>同一個玩家從另一條連線接手，這條連線不再收到更新。</summary>
     Task SessionReplaced();
+
+    /// <summary>房間因閒置過久而關閉。</summary>
+    Task RoomClosed();
 }

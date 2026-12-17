@@ -1,16 +1,32 @@
+using System.Net;
 using Microsoft.AspNetCore.SignalR;
 using Server.Contracts;
 using Server.Game;
+using Server.RateLimiting;
 
 namespace Server.Hubs;
 
-public sealed class GameHub(RoomManager rooms, RoomNotifier notifier) : Hub<IGameClient>
+public sealed class GameHub(
+    RoomManager rooms,
+    RoomNotifier notifier,
+    RoomCreationLimiter creationLimiter,
+    RoomCodeGuard codeGuard) : Hub<IGameClient>
 {
+    private IPAddress? RemoteIp => Context.GetHttpContext()?.Connection.RemoteIpAddress;
+
     public Task<HubResult<JoinRoomResult>> CreateRoom(string? nickname) =>
-        JoinAsync(() => rooms.CreateRoom(Context.ConnectionId, nickname));
+        JoinAsync(() =>
+        {
+            if (!creationLimiter.TryAcquire(RemoteIp))
+            {
+                throw new GameException(GameErrorCode.TooManyRoomCreations);
+            }
+            return rooms.CreateRoom(Context.ConnectionId, nickname, ClientIp.GetPartitionKey(RemoteIp));
+        });
 
     public Task<HubResult<JoinRoomResult>> JoinRoom(string? roomCode, string? nickname) =>
-        JoinAsync(() => rooms.JoinRoom(Context.ConnectionId, roomCode, nickname));
+        JoinAsync(() => codeGuard.Join(
+            RemoteIp, () => rooms.JoinRoom(Context.ConnectionId, roomCode, nickname)));
 
     public Task<HubResult<JoinRoomResult>> RejoinRoom(string? roomCode, string? sessionToken) =>
         JoinAsync(() => rooms.RejoinRoom(Context.ConnectionId, roomCode, sessionToken));

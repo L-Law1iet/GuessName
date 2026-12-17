@@ -13,7 +13,7 @@ public class RoomManagerTests
     public RoomManagerTests() => _rooms = new RoomManager(Options.Create(_options), _time);
 
     private string CreateRoom(string connection = "c1", string nickname = "小明") =>
-        _rooms.CreateRoom(connection, nickname).Result.RoomCode;
+        _rooms.CreateRoom(connection, nickname, $"ip-{connection}").Result.RoomCode;
 
     private static void AssertError(GameErrorCode expected, Action action) =>
         Assert.Equal(expected, Assert.Throws<GameException>(action).Code);
@@ -21,7 +21,7 @@ public class RoomManagerTests
     [Fact]
     public void CreateRoom_returns_four_digit_code_and_makes_creator_host()
     {
-        var outcome = _rooms.CreateRoom("c1", "  小明 ");
+        var outcome = _rooms.CreateRoom("c1", "  小明 ", "ip");
 
         Assert.Matches("^[0-9]{4}$", outcome.Result.RoomCode);
         var state = Assert.Single(outcome.Updates).State;
@@ -45,14 +45,118 @@ public class RoomManagerTests
     [Fact]
     public void CreateRoom_fails_cleanly_when_every_code_is_taken()
     {
+        _options.MaxRooms = int.MaxValue;
         var codes = Enumerable.Range(0, 10_000).Select(i => CreateRoom($"c{i}")).ToHashSet();
 
         Assert.Equal(10_000, codes.Count);
-        AssertError(GameErrorCode.NoRoomAvailable, () => _rooms.CreateRoom("extra", "小華"));
+        AssertError(GameErrorCode.NoRoomAvailable, () => _rooms.CreateRoom("extra", "小華", "ip"));
 
         // 有房間關閉後，房號可以再次使用。
         _rooms.LeaveRoom("c0");
         Assert.Contains(CreateRoom("extra"), codes);
+    }
+
+    [Fact]
+    public async Task Concurrent_creations_never_exceed_room_limit()
+    {
+        var results = await Task.WhenAll(Enumerable.Range(0, 200).Select(i => Task.Run(() =>
+        {
+            try
+            {
+                _rooms.CreateRoom($"c{i}", "玩家", $"ip{i}");
+                return (GameErrorCode?)null;
+            }
+            catch (GameException ex)
+            {
+                return ex.Code;
+            }
+        })));
+
+        Assert.Equal(20, results.Count(r => r is null));
+        Assert.All(results.Where(r => r is not null), r => Assert.Equal(GameErrorCode.NoRoomAvailable, r));
+    }
+
+    [Fact]
+    public async Task One_ip_cannot_hold_more_than_its_share_of_rooms()
+    {
+        var results = await Task.WhenAll(Enumerable.Range(0, 50).Select(i => Task.Run(() =>
+        {
+            try
+            {
+                _rooms.CreateRoom($"c{i}", "玩家", "attacker");
+                return (Connection: $"c{i}", Error: (GameErrorCode?)null);
+            }
+            catch (GameException ex)
+            {
+                return (Connection: $"c{i}", Error: ex.Code);
+            }
+        })));
+
+        var created = results.Where(r => r.Error is null).ToList();
+        Assert.Equal(3, created.Count);
+        Assert.All(results.Except(created), r => Assert.Equal(GameErrorCode.TooManyOpenRooms, r.Error));
+
+        _rooms.CreateRoom("other", "玩家", "someone-else");
+        _rooms.LeaveRoom(created[0].Connection);
+        _rooms.CreateRoom("again", "玩家", "attacker");
+    }
+
+    [Fact]
+    public void Rejoin_does_not_reveal_whether_a_room_exists()
+    {
+        var code = CreateRoom();
+
+        AssertError(GameErrorCode.SessionNotFound, () => _rooms.RejoinRoom("c2", code, "wrong"));
+        AssertError(GameErrorCode.SessionNotFound, () => _rooms.RejoinRoom("c2", "ABCD", "wrong"));
+    }
+
+    [Fact]
+    public void Closing_a_room_frees_a_slot()
+    {
+        _options.MaxRooms = 1;
+        CreateRoom("c1");
+        AssertError(GameErrorCode.NoRoomAvailable, () => _rooms.CreateRoom("c2", "小華", "ip"));
+
+        _rooms.LeaveRoom("c1");
+        CreateRoom("c2");
+    }
+
+    [Fact]
+    public void Idle_room_is_closed_and_its_players_can_start_over()
+    {
+        var code = CreateRoom("c1");
+        var guest = _rooms.JoinRoom("c2", code, "小華").Result;
+        var offline = _rooms.JoinRoom("c3", code, "小美").Result;
+        _rooms.Disconnect("c3");
+
+        _time.Advance(_options.RoomIdleTimeout - TimeSpan.FromSeconds(1));
+        Assert.Empty(_rooms.CloseIdleRooms());
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(["c1", "c2"], _rooms.CloseIdleRooms().Order());
+
+        Assert.Empty(_rooms.CloseIdleRooms());
+        AssertError(GameErrorCode.NotInRoom, () => _rooms.StartGame("c1"));
+        AssertError(GameErrorCode.SessionNotFound, () => _rooms.RejoinRoom("c4", code, offline.SessionToken));
+        AssertError(GameErrorCode.SessionNotFound, () => _rooms.RejoinRoom("c5", code, guest.SessionToken));
+        CreateRoom("c1");
+    }
+
+    [Fact]
+    public void Player_actions_keep_a_room_alive_but_automatic_skips_do_not()
+    {
+        PlayWithTimeLimit(30);
+        _time.Advance(TimeSpan.FromMinutes(29));
+        _rooms.AdvanceTimedOutRooms();
+        _rooms.GuessName("c2", "猜錯");
+
+        _time.Advance(TimeSpan.FromMinutes(29));
+        Assert.NotEmpty(_rooms.AdvanceTimedOutRooms());
+        Assert.Empty(_rooms.CloseIdleRooms());
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.NotEmpty(_rooms.AdvanceTimedOutRooms());
+        Assert.Equal(3, _rooms.CloseIdleRooms().Count);
     }
 
     [Theory]
@@ -60,7 +164,7 @@ public class RoomManagerTests
     [InlineData("   ")]
     [InlineData("1234567890123")]
     public void Invalid_nickname_is_rejected(string? nickname) =>
-        AssertError(GameErrorCode.InvalidNickname, () => _rooms.CreateRoom("c1", nickname));
+        AssertError(GameErrorCode.InvalidNickname, () => _rooms.CreateRoom("c1", nickname, "ip"));
 
     [Fact]
     public void JoinRoom_rejects_invalid_requests()
@@ -124,7 +228,7 @@ public class RoomManagerTests
     [Fact]
     public void Expired_host_is_removed_and_host_passes_to_connected_player()
     {
-        var host = _rooms.CreateRoom("c1", "小明").Result;
+        var host = _rooms.CreateRoom("c1", "小明", "ip").Result;
         _rooms.JoinRoom("c2", host.RoomCode, "小華");
         var third = _rooms.JoinRoom("c3", host.RoomCode, "小美").Result;
         _rooms.Disconnect("c1");
@@ -157,7 +261,7 @@ public class RoomManagerTests
     [Fact]
     public void Rejoin_replaces_live_connection_and_ignores_its_later_disconnect()
     {
-        var host = _rooms.CreateRoom("c1", "小明").Result;
+        var host = _rooms.CreateRoom("c1", "小明", "ip").Result;
 
         var outcome = _rooms.RejoinRoom("c2", host.RoomCode, host.SessionToken);
 
@@ -515,7 +619,7 @@ public class RoomManagerTests
     [Fact]
     public void SetVoteTimeLimit_has_its_own_options_and_defaults_to_unlimited()
     {
-        Assert.Null(_rooms.CreateRoom("c1", "小明").Updates[0].State.VoteTimeLimitSeconds);
+        Assert.Null(_rooms.CreateRoom("c1", "小明", "ip").Updates[0].State.VoteTimeLimitSeconds);
 
         foreach (var seconds in new int?[] { 15, 30, 60, null })
         {
@@ -582,7 +686,7 @@ public class RoomManagerTests
     [Fact]
     public void Reconnecting_player_receives_the_current_remaining_time()
     {
-        var host = _rooms.CreateRoom("c1", "甲").Result;
+        var host = _rooms.CreateRoom("c1", "甲", "ip").Result;
         _rooms.JoinRoom("c2", host.RoomCode, "乙");
         _rooms.SetTurnTimeLimit("c1", 30);
         _rooms.StartGame("c1");

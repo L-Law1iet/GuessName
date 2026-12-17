@@ -25,6 +25,13 @@
   2. `dotnet test`
   3. `cd client && npx tsc --noEmit`
 
+## 安全與流量限制
+- 同時最多 20 個房間；30 分鐘沒有玩家操作的房間會自動關閉，並以 `RoomClosed` 通知在場玩家。
+- 所有玩家輸入的文字都必須在後端檢查長度：暱稱 12 字、題目 30 字、問題 50 字。前端的 `maxLength` 與錯誤訊息要同步。
+- 單一 IP 同時最多擁有 3 個房間；10 分鐘內輸入 10 次不存在的房號後，暫時不能加入任何房間。
+- 任何 Hub 方法都不可透露某個房號是否存在，除非受到 `RoomCodeGuard` 保護。`RejoinRoom` 因此將「房間不存在」與「憑證錯誤」都回傳 `SessionNotFound`。
+- 單一 IP 每分鐘最多建立 5 個房間、60 條連線。`AddRateLimiter` 只看得到 HTTP 請求，Hub 方法在 WebSocket 內呼叫，必須在 Hub 中另外檢查（見 `Server/RateLimiting/`）。
+
 ## Commit message 規則
 所有 commit message 都必須符合 semantic-release 預設的 Angular 格式，因為版本號會依此自動產生：
 

@@ -91,6 +91,9 @@ export type GameErrorCode =
   | 'NotRoundOver'
   | 'NoRoomAvailable'
   | 'InvalidTimeLimit'
+  | 'TooManyRoomCreations'
+  | 'TooManyOpenRooms'
+  | 'TooManyWrongRoomCodes'
 
 /** HubResult：error 為 null 代表成功。 */
 export interface HubResult {
@@ -113,4 +116,6 @@ export interface JoinRoomResult {
 export interface GameClient {
   RoomStateUpdated(state: RoomStateDto): void
   SessionReplaced(): void
+  /** 房間因閒置過久而關閉。 */
+  RoomClosed(): void
 }

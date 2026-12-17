@@ -60,7 +60,7 @@ const ACTIONS = {
     tab: '提問',
     label: '問一個是非題',
     placeholder: '例如：我還活著嗎？',
-    maxLength: 100,
+    maxLength: 50,
     submit: '送出問題',
   },
   guess: {
