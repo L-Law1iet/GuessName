@@ -22,3 +22,19 @@
   1. `dotnet build`
   2. `dotnet test`
   3. `cd client && npx tsc --noEmit`
+
+## Commit message 規則
+所有 commit message 都必須符合 semantic-release 預設的 Angular 格式，因為版本號會依此自動產生：
+
+```
+<type>(<scope>): <說明>
+```
+
+- `scope` 可省略，說明使用繁體中文。
+- `type` 決定推送到 `main` 後如何發佈：
+  - `feat`：新功能，升次版本（1.**1**.0）。
+  - `fix`、`perf`：修正錯誤或改善效能，升修訂版（1.0.**1**）。
+  - `docs`、`test`、`refactor`、`style`、`build`、`ci`、`chore`：不發佈新版本。
+- 不相容的變更必須在頁尾加上 `BREAKING CHANGE: <說明>`，升主版本（**2**.0.0）。不要只用 `feat!:`，預設設定不會辨識。
+- 一個 commit 只做一類變更，不相關的修改要分開提交。
+- 不要手動建立版本 tag 或修改版本號。
