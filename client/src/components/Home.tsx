@@ -7,18 +7,20 @@ interface HomeProps {
   onJoin: (roomCode: string, nickname: string) => Promise<void>
 }
 
+/** 只保留前 4 個數字；全形數字會先轉成半形。 */
+const toDigits = (text: string) => text.normalize('NFKC').replace(/\D/g, '').slice(0, 4)
+
 export function Home({ connected, onCreate, onJoin }: HomeProps) {
   const [nickname, setNickname] = useState('')
   const [roomCode, setRoomCode] = useState('')
   const [pending, run] = usePending()
 
-  const code = roomCode.trim()
   const canCreate = connected && !pending && nickname.trim() !== ''
-  const canJoin = canCreate && code.length === 4
+  const canJoin = canCreate && roomCode.length === 4
 
   function handleJoin(event: FormEvent) {
     event.preventDefault()
-    if (canJoin) void run(() => onJoin(code, nickname))
+    if (canJoin) void run(() => onJoin(roomCode, nickname))
   }
 
   return (
@@ -45,11 +47,10 @@ export function Home({ connected, onCreate, onJoin }: HomeProps) {
           <input
             className="code-input"
             value={roomCode}
-            onChange={(e) => setRoomCode(e.target.value)}
-            maxLength={4}
+            onChange={(e) => setRoomCode(toDigits(e.target.value))}
+            inputMode="numeric"
+            placeholder="4 位數字"
             autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
           />
         </label>
         <button type="submit" className="primary" disabled={!canJoin}>

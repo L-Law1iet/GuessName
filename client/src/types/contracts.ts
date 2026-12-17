@@ -82,6 +82,7 @@ export type GameErrorCode =
   | 'CannotVoteOwnQuestion'
   | 'AlreadyVoted'
   | 'NotRoundOver'
+  | 'NoRoomAvailable'
 
 /** HubResult：error 為 null 代表成功。 */
 export interface HubResult {

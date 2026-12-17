@@ -128,7 +128,6 @@ button:disabled {
 .code-input {
   font-size: 1.5rem;
   letter-spacing: 0.3em;
-  text-transform: uppercase;
 }
 
 .divider {
@@ -480,4 +479,10 @@ button:disabled {
 
 .ranking > p {
   color: var(--text-soft);
+}
+
+.code-input::placeholder {
+  color: var(--text-soft);
+  font-size: 1rem;
+  letter-spacing: normal;
 }

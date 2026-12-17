@@ -19,11 +19,11 @@ public class RoomManagerTests
         Assert.Equal(expected, Assert.Throws<GameException>(action).Code);
 
     [Fact]
-    public void CreateRoom_returns_four_character_code_and_makes_creator_host()
+    public void CreateRoom_returns_four_digit_code_and_makes_creator_host()
     {
         var outcome = _rooms.CreateRoom("c1", "  小明 ");
 
-        Assert.Matches("^[A-Z2-9]{4}$", outcome.Result.RoomCode);
+        Assert.Matches("^[0-9]{4}$", outcome.Result.RoomCode);
         var state = Assert.Single(outcome.Updates).State;
         Assert.Equal(GamePhase.Lobby, state.Phase);
         Assert.Equal(outcome.Result.PlayerId, state.HostPlayerId);
@@ -31,15 +31,28 @@ public class RoomManagerTests
     }
 
     [Fact]
-    public void JoinRoom_ignores_code_case_and_whitespace_and_updates_everyone()
+    public void JoinRoom_ignores_whitespace_around_code_and_updates_everyone()
     {
         var code = CreateRoom();
 
-        var outcome = _rooms.JoinRoom("c2", $" {code.ToLowerInvariant()} ", "小華");
+        var outcome = _rooms.JoinRoom("c2", $" {code} ", "小華");
 
         Assert.Equal(["c1", "c2"], outcome.Updates.Select(u => u.ConnectionId));
         Assert.All(outcome.Updates, u => Assert.Equal(2, u.State.Players.Count));
         Assert.Equal(outcome.Result.PlayerId, outcome.Updates[1].State.SelfPlayerId);
+    }
+
+    [Fact]
+    public void CreateRoom_fails_cleanly_when_every_code_is_taken()
+    {
+        var codes = Enumerable.Range(0, 10_000).Select(i => CreateRoom($"c{i}")).ToHashSet();
+
+        Assert.Equal(10_000, codes.Count);
+        AssertError(GameErrorCode.NoRoomAvailable, () => _rooms.CreateRoom("extra", "小華"));
+
+        // 有房間關閉後，房號可以再次使用。
+        _rooms.LeaveRoom("c0");
+        Assert.Contains(CreateRoom("extra"), codes);
     }
 
     [Theory]
@@ -56,7 +69,7 @@ public class RoomManagerTests
         var code = CreateRoom(nickname: "Amy");
 
         AssertError(GameErrorCode.RoomNotFound, () => _rooms.JoinRoom("c2", null, "小華"));
-        AssertError(GameErrorCode.RoomNotFound, () => _rooms.JoinRoom("c2", "0000", "小華"));
+        AssertError(GameErrorCode.RoomNotFound, () => _rooms.JoinRoom("c2", "ABCD", "小華"));
         AssertError(GameErrorCode.NicknameTaken, () => _rooms.JoinRoom("c2", code, "AMY"));
         AssertError(GameErrorCode.AlreadyInRoom, () => _rooms.JoinRoom("c1", code, "小華"));
 

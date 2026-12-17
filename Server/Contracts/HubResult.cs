@@ -26,6 +26,7 @@ public enum GameErrorCode
     CannotVoteOwnQuestion,
     AlreadyVoted,
     NotRoundOver,
+    NoRoomAvailable,
 }
 
 /// <summary>Hub 方法的回傳值；<paramref name="Error"/> 為 null 代表成功。</summary>

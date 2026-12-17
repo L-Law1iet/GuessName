@@ -11,9 +11,8 @@ namespace Server.Game;
 /// </summary>
 public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time)
 {
-    // 排除容易混淆的 0/O、1/I。
-    private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    private const int CodeLength = 4;
+    /// <summary>房號為 0000 到 9999 的 4 位數字。</summary>
+    private const int RoomCodeCount = 10_000;
 
     private readonly GameOptions _options = options.Value;
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
@@ -27,7 +26,14 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         Room room;
         do
         {
-            room = new Room(RandomNumberGenerator.GetString(CodeAlphabet, CodeLength), player, _options);
+            // 房號用完時若繼續抽，會陷入無窮迴圈。
+            if (_rooms.Count >= RoomCodeCount)
+            {
+                throw new GameException(GameErrorCode.NoRoomAvailable);
+            }
+
+            var code = RandomNumberGenerator.GetInt32(RoomCodeCount).ToString("D4");
+            room = new Room(code, player, _options);
         }
         while (!_rooms.TryAdd(room.Code, room));
 
@@ -287,7 +293,7 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
     }
 
     private Room FindRoom(string? roomCode) =>
-        _rooms.GetValueOrDefault(roomCode?.Trim().ToUpperInvariant() ?? "")
+        _rooms.GetValueOrDefault(roomCode?.Trim() ?? "")
             ?? throw new GameException(GameErrorCode.RoomNotFound);
 
     private string NormalizeNickname(string? nickname) =>

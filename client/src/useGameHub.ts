@@ -37,6 +37,7 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   CannotVoteOwnQuestion: '不能回答自己的問題。',
   AlreadyVoted: '這題你已經回答過了。',
   NotRoundOver: '本局還沒結束。',
+  NoRoomAvailable: '目前房間數已滿，請稍後再試。',
 }
 
 const CONNECTION_ERROR = '連線中斷，請稍後再試。'
