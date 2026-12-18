@@ -17,7 +17,7 @@
    - **投票**（15、30、60 秒）：時間到就以已收到的回答結算，沒回答的人視為棄權。
 4. 依猜中順序排名次。只剩一人還沒猜中時該局結束，公開所有題目。
 
-斷線後 30 秒內回來（包含重新整理頁面）可以繼續玩，超過就會被移出房間。
+斷線後 60 秒內回來（包含重新整理頁面）可以繼續玩，超過就會被移出房間。
 
 ## 開始使用
 
@@ -124,7 +124,7 @@ docker rm -f guess-name
     "MaxPlayers": 10,
     "MaxRooms": 20,
     "RoomIdleTimeout": "00:30:00",
-    "DisconnectGracePeriod": "00:00:30"
+    "DisconnectGracePeriod": "00:01:00"
   },
   "RateLimit": {
     "RoomCreationsPerMinute": 5,

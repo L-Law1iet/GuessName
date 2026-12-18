@@ -19,7 +19,7 @@ A multiplayer "Who am I?" party game for the browser. Everyone has a name stuck 
    - **Vote** (15, 30 or 60 seconds): when time runs out, the answers received so far are counted and everyone else abstains.
 4. Players are ranked in the order they guess correctly. The round ends when only one player is left, and all names are revealed.
 
-If you lose your connection or refresh the page, you have 30 seconds to come back before you are removed from the room.
+If you lose your connection or refresh the page, you have 60 seconds to come back before you are removed from the room.
 
 ## Run with Docker
 
@@ -110,7 +110,7 @@ To override the defaults, add `Game` and `RateLimit` sections to `Server/appsett
     "MaxPlayers": 10,
     "MaxRooms": 20,
     "RoomIdleTimeout": "00:30:00",
-    "DisconnectGracePeriod": "00:00:30"
+    "DisconnectGracePeriod": "00:01:00"
   },
   "RateLimit": {
     "RoomCreationsPerMinute": 5,
