@@ -536,11 +536,18 @@ button:disabled {
   color: var(--alert);
 }
 
+/* 首頁底部：GitHub 連結與版本號 */
+.home-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 2rem;
+}
+
 /* 圖示 28px 加上內距，觸控範圍為 48px */
 .github-link {
   display: block;
   width: fit-content;
-  margin: 2rem auto 0;
   padding: 10px;
   border-radius: 50%;
   color: var(--text-soft);
@@ -552,4 +559,14 @@ button:disabled {
 
 .github-link svg {
   display: block;
+}
+
+.app-version {
+  padding: 0.25rem 0.5rem;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
+a.app-version:hover {
+  color: var(--note);
 }

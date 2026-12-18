@@ -9,6 +9,9 @@ WORKDIR /src
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+# 顯示在首頁的版本號，由 CI 傳入；沒有傳入時顯示「開發版」。
+ARG APP_VERSION=
+ENV VITE_APP_VERSION=$APP_VERSION
 RUN npm run build
 
 # 2. 發佈後端

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { usePending } from '../usePending'
+import { AppVersion } from './AppVersion'
 import { GitHubLink } from './GitHubLink'
 
 interface HomeProps {
@@ -64,7 +65,10 @@ export function Home({ connected, onCreate, onJoin }: HomeProps) {
         </button>
       </form>
 
-      <GitHubLink />
+      <footer className="home-footer">
+        <GitHubLink />
+        <AppVersion />
+      </footer>
     </section>
   )
 }
