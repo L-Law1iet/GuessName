@@ -384,6 +384,26 @@ button:disabled {
   padding: 0.625rem 0;
 }
 
+/* 自己問過的問題：便條紙色的左邊框與底色，另有文字標籤，不只靠顏色辨識 */
+.history li.mine {
+  margin: 0.25rem 0;
+  padding: 0.625rem 0.75rem;
+  border-left: 4px solid var(--note);
+  border-radius: 0 6px 6px 0;
+  background: var(--table-raised);
+}
+
+.mine-badge {
+  display: inline-block;
+  margin-bottom: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--note);
+  color: var(--note-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 .history li::marker {
   color: var(--text-soft);
 }

@@ -89,7 +89,7 @@ export function Room({
               onVote={onVote}
             />
           )}
-          <TurnHistory history={room.history} />
+          <TurnHistory history={room.history} selfPlayerId={room.selfPlayerId} />
         </>
       )}
 
