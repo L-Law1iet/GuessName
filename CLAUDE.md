@@ -32,6 +32,11 @@
 - 任何 Hub 方法都不可透露某個房號是否存在，除非受到 `RoomCodeGuard` 保護。`RejoinRoom` 因此將「房間不存在」與「憑證錯誤」都回傳 `SessionNotFound`。
 - 單一 IP 每分鐘最多建立 5 個房間、60 條連線。`AddRateLimiter` 只看得到 HTTP 請求，Hub 方法在 WebSocket 內呼叫，必須在 Hub 中另外檢查（見 `Server/RateLimiting/`）。
 
+## 文件規則
+- `README.md`（繁體中文）與 `README.en.md`（英文）內容必須一致，修改其中一份時，務必在同一個 commit 同步更新另一份。
+- 功能、遊戲規則、設定預設值、流量限制或部署方式有變動時，兩份 README 都要一併更新。
+- 指令與設定範例在兩份中必須完全相同，只有 `<你的 IP>` 這類佔位文字可以翻譯。
+
 ## Commit message 規則
 所有 commit message 都必須符合 semantic-release 預設的 Angular 格式，因為版本號會依此自動產生：
 
