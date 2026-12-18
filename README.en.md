@@ -11,7 +11,7 @@ A multiplayer "Who am I?" party game for the browser. Everyone has a name stuck 
 1. One player creates a room and the others join with its 4-digit code (2 to 10 players). The host starts the game.
 2. Everyone writes down a person's name. The names are dealt out at random, and nobody gets the one they wrote.
 3. On your turn, choose one action:
-   - **Ask** a yes-or-no question, which every other player answers.
+   - **Ask** a yes-or-no question. Every other player answers "yes", "no" or "don't understand".
    - **Guess** your name. A correct guess finishes your game; a wrong one passes the turn. Case and surrounding spaces are ignored.
 
    The host can set time limits before the game starts. Both are off by default:

@@ -48,6 +48,10 @@ export interface QuestionDto {
   votedPlayerIds: string[]
 }
 
+// VoteAnswer.cs
+/** Unclear：看不懂問題，或不確定答案。 */
+export type VoteAnswer = 'Yes' | 'No' | 'Unclear'
+
 // TurnResultDto.cs
 export type TurnKind = 'Ask' | 'Guess' | 'Timeout'
 
@@ -62,6 +66,8 @@ export interface TurnResultDto {
   yesCount: number | null
   /** 僅 Ask 有值。 */
   noCount: number | null
+  /** 「不明白」的票數；僅 Ask 有值。 */
+  unclearCount: number | null
   /** 僅 Guess 有值。 */
   isCorrect: boolean | null
 }
@@ -88,6 +94,7 @@ export type GameErrorCode =
   | 'QuestionClosed'
   | 'CannotVoteOwnQuestion'
   | 'AlreadyVoted'
+  | 'InvalidVote'
   | 'NotRoundOver'
   | 'NoRoomAvailable'
   | 'InvalidTimeLimit'

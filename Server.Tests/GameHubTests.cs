@@ -60,10 +60,14 @@ public sealed class GameHubTests : IDisposable
         // 提問與投票期間的推播也納入檢查。
         Assert.Null((await a.Connection.InvokeAsync<HubResult>("AskQuestion", "我還活著嗎？")).Error);
         var question = (await b.WaitForAsync(s => s.CurrentQuestion is not null)).CurrentQuestion!;
-        Assert.Null((await b.Connection.InvokeAsync<HubResult>("SubmitVote", question.Id, true)).Error);
-        Assert.Null((await c.Connection.InvokeAsync<HubResult>("SubmitVote", question.Id, false)).Error);
+        Assert.Null((await b.Connection.InvokeAsync<HubResult>("SubmitVote", question.Id, VoteAnswer.Yes)).Error);
+        // 前端以字串送出回答；未定義的數字要被拒絕，且不算已回答。
+        Assert.Equal(GameErrorCode.InvalidVote,
+            (await c.Connection.InvokeAsync<HubResult>("SubmitVote", question.Id, 99)).Error);
+        Assert.Null((await c.Connection.InvokeAsync<HubResult>("SubmitVote", question.Id, "Unclear")).Error);
         var results = await Task.WhenAll(clients.Select(x => x.WaitForAsync(s => s.History.Count == 1)));
-        Assert.All(results, s => Assert.Equal((1, 1), (s.History[0].YesCount, s.History[0].NoCount)));
+        Assert.All(results, s => Assert.Equal(
+            (1, 0, 1), (s.History[0].YesCount, s.History[0].NoCount, s.History[0].UnclearCount)));
 
         // 自己的題目只能從其他人的視角得知。
         string NameOf(int i) => views[(i + 1) % 3].Players[i].AssignedName!;

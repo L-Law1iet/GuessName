@@ -1,4 +1,4 @@
-import type { GamePhase, RoomStateDto } from '../types/contracts'
+import type { GamePhase, RoomStateDto, VoteAnswer } from '../types/contracts'
 import { usePending } from '../usePending'
 import { GameBoard } from './GameBoard'
 import { PlayerList } from './PlayerList'
@@ -28,7 +28,7 @@ interface RoomProps {
   onSubmitName: (name: string) => Promise<void>
   onAsk: (text: string) => Promise<void>
   onGuess: (name: string) => Promise<void>
-  onVote: (questionId: number, isYes: boolean) => Promise<void>
+  onVote: (questionId: number, answer: VoteAnswer) => Promise<void>
   onPlayAgain: () => Promise<void>
   onLeave: () => Promise<void>
 }

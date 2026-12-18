@@ -78,15 +78,15 @@ public sealed class ThreePlayerGameTests : IAsyncLifetime
         var question = (await EveryoneSeesAsync(s => s.CurrentQuestion is not null))[B].CurrentQuestion!;
         Assert.Equal((ids[A], "Am I alive?"), (question.AskerId, question.Text));
 
-        await _clients[B].SendAsync("SubmitVote", question.Id, true);
+        await _clients[B].SendAsync("SubmitVote", question.Id, VoteAnswer.Yes);
         var partial = await EveryoneSeesAsync(s => s.CurrentQuestion?.VotedPlayerIds.Count == 1);
         Assert.All(partial, s => Assert.Empty(s.History));
 
-        await _clients[C].SendAsync("SubmitVote", question.Id, false);
+        await _clients[C].SendAsync("SubmitVote", question.Id, VoteAnswer.No);
         Assert.All(await EveryoneSeesAsync(s => s.History.Count == 1), s =>
         {
             Assert.Equal(
-                new TurnResultDto(TurnKind.Ask, ids[A], "Player-A", "Am I alive?", 1, 1, null),
+                new TurnResultDto(TurnKind.Ask, ids[A], "Player-A", "Am I alive?", 1, 1, 0, null),
                 s.History[0]);
             Assert.Null(s.CurrentQuestion);
             Assert.Equal(ids[B], s.CurrentPlayerId);
@@ -117,9 +117,9 @@ public sealed class ThreePlayerGameTests : IAsyncLifetime
         // 已完成的 C 仍須投票，投完才會換人
         await _clients[A].SendAsync("AskQuestion", "Am I a singer?");
         question = (await EveryoneSeesAsync(s => s.CurrentQuestion is not null))[C].CurrentQuestion!;
-        await _clients[B].SendAsync("SubmitVote", question.Id, true);
+        await _clients[B].SendAsync("SubmitVote", question.Id, VoteAnswer.Yes);
         await EveryoneSeesAsync(s => s.CurrentQuestion?.VotedPlayerIds.Count == 1);
-        await _clients[C].SendAsync("SubmitVote", question.Id, true);
+        await _clients[C].SendAsync("SubmitVote", question.Id, VoteAnswer.Yes);
         Assert.All(await EveryoneSeesAsync(s => s.History.Count == 4),
             s => Assert.Equal(ids[B], s.CurrentPlayerId));
         AssertNeverReceivedOwnName(assigned, A, B);

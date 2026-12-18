@@ -219,9 +219,14 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
         });
 
     /// <summary>回答目前的問題。已猜中的玩家也要投票，每題限投一次。</summary>
-    public IReadOnlyList<PlayerUpdate> SubmitVote(string connectionId, int questionId, bool isYes) =>
+    public IReadOnlyList<PlayerUpdate> SubmitVote(string connectionId, int questionId, VoteAnswer answer) =>
         WithPlayer(connectionId, (room, player) =>
         {
+            // JSON 也接受數字，必須擋下未定義的值。
+            if (!Enum.IsDefined(answer))
+            {
+                throw new GameException(GameErrorCode.InvalidVote);
+            }
             if (room.CurrentQuestion is not { } question || question.Id != questionId)
             {
                 throw new GameException(GameErrorCode.QuestionClosed);
@@ -235,7 +240,7 @@ public sealed class RoomManager(IOptions<GameOptions> options, TimeProvider time
                 throw new GameException(GameErrorCode.AlreadyVoted);
             }
 
-            room.Vote(player, isYes);
+            room.Vote(player, answer);
         });
 
     public IReadOnlyList<PlayerUpdate> LeaveRoom(string connectionId) =>

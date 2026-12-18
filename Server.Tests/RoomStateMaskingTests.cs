@@ -52,9 +52,9 @@ public class RoomStateMaskingTests
         players[1].IsFinished = true;
 
         room.Ask(players[0], "問題");
-        room.Vote(players[2], true);
+        room.Vote(players[2], VoteAnswer.Yes);
         Assert.NotNull(room.CurrentQuestion);
-        room.Vote(players[1], false);
+        room.Vote(players[1], VoteAnswer.No);
 
         Assert.Null(room.CurrentQuestion);
         Assert.Equal(players[2].Id, room.CurrentPlayerId);

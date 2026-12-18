@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import type { QuestionDto, RoomStateDto, TurnResultDto } from '../types/contracts'
+import type { QuestionDto, RoomStateDto, TurnResultDto, VoteAnswer } from '../types/contracts'
 import { usePending } from '../usePending'
 import { Countdown } from './Countdown'
 
@@ -8,13 +8,13 @@ interface TurnPanelProps {
   connected: boolean
   onAsk: (text: string) => Promise<void>
   onGuess: (name: string) => Promise<void>
-  onVote: (questionId: number, isYes: boolean) => Promise<void>
+  onVote: (questionId: number, answer: VoteAnswer) => Promise<void>
 }
 
 function describeTurn(turn: TurnResultDto) {
   switch (turn.kind) {
     case 'Ask':
-      return `「${turn.text}」的回答：是 ${turn.yesCount}、不是 ${turn.noCount}`
+      return `「${turn.text}」的回答：是 ${turn.yesCount}、不是 ${turn.noCount}、不明白 ${turn.unclearCount}`
     case 'Guess':
       return `${turn.playerNickname} 猜「${turn.text}」，${turn.isCorrect ? '猜中了！' : '猜錯了。'}`
     case 'Timeout':
@@ -129,6 +129,12 @@ function ActionForm({
   )
 }
 
+const VOTE_OPTIONS: { answer: VoteAnswer; label: string }[] = [
+  { answer: 'Yes', label: '是' },
+  { answer: 'No', label: '不是' },
+  { answer: 'Unclear', label: '不明白' },
+]
+
 interface VotingProps extends Pick<TurnPanelProps, 'room' | 'connected' | 'onVote'> {
   question: QuestionDto
 }
@@ -148,15 +154,16 @@ function Voting({ room, question, connected, onVote }: VotingProps) {
       <h3>{question.text}</h3>
       {canVote ? (
         <div className="vote-buttons">
-          {[true, false].map((isYes) => (
+          {VOTE_OPTIONS.map(({ answer, label }) => (
             <button
-              key={String(isYes)}
+              key={answer}
               type="button"
-              className="primary"
+              // 「不明白」不是正面回答，用次要樣式區分。
+              className={answer === 'Unclear' ? undefined : 'primary'}
               disabled={!connected || pending}
-              onClick={() => run(() => onVote(question.id, isYes))}
+              onClick={() => run(() => onVote(question.id, answer))}
             >
-              {isYes ? '是' : '不是'}
+              {label}
             </button>
           ))}
         </div>

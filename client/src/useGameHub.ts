@@ -13,6 +13,7 @@ import type {
   HubResult,
   JoinRoomResult,
   RoomStateDto,
+  VoteAnswer,
 } from './types/contracts'
 
 const ERROR_MESSAGES: Record<GameErrorCode, string> = {
@@ -36,6 +37,7 @@ const ERROR_MESSAGES: Record<GameErrorCode, string> = {
   QuestionClosed: '這個問題的投票已經結束。',
   CannotVoteOwnQuestion: '不能回答自己的問題。',
   AlreadyVoted: '這題你已經回答過了。',
+  InvalidVote: '不支援這個回答。',
   NotRoundOver: '本局還沒結束。',
   NoRoomAvailable: '目前房間數已滿，請稍後再試。',
   InvalidTimeLimit: '不支援這個時限。',
@@ -217,8 +219,8 @@ export function useGameHub() {
   }, [invoke])
 
   const submitVote = useCallback(
-    async (questionId: number, isYes: boolean) => {
-      await invoke('SubmitVote', questionId, isYes)
+    async (questionId: number, answer: VoteAnswer) => {
+      await invoke('SubmitVote', questionId, answer)
     },
     [invoke],
   )

@@ -49,8 +49,8 @@ public sealed class GameHub(
     public Task<HubResult> AskQuestion(string? text) =>
         ExecuteAsync(() => rooms.AskQuestion(Context.ConnectionId, text));
 
-    public Task<HubResult> SubmitVote(int questionId, bool isYes) =>
-        ExecuteAsync(() => rooms.SubmitVote(Context.ConnectionId, questionId, isYes));
+    public Task<HubResult> SubmitVote(int questionId, VoteAnswer answer) =>
+        ExecuteAsync(() => rooms.SubmitVote(Context.ConnectionId, questionId, answer));
 
     public Task<HubResult> GuessName(string? name) =>
         ExecuteAsync(() => rooms.GuessName(Context.ConnectionId, name));

@@ -28,6 +28,7 @@ export function TurnHistory({ history }: { history: TurnResultDto[] }) {
                   <span className="tally">
                     <span>是 {turn.yesCount}</span>
                     <span>不是 {turn.noCount}</span>
+                    <span>不明白 {turn.unclearCount}</span>
                   </span>
                 )}
                 {turn.kind === 'Guess' && (

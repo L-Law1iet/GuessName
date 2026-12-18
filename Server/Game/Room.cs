@@ -58,9 +58,9 @@ internal sealed class Room(string code, string creatorKey, Player host, GameOpti
     }
 
     /// <summary>記錄回答；最後一票投出後會寫入歷史並輪到下一位。</summary>
-    public void Vote(Player voter, bool isYes)
+    public void Vote(Player voter, VoteAnswer answer)
     {
-        CurrentQuestion!.Votes[voter.Id] = isYes;
+        CurrentQuestion!.Votes[voter.Id] = answer;
         CompleteQuestionIfAllVoted();
     }
 
@@ -69,7 +69,7 @@ internal sealed class Room(string code, string creatorKey, Player host, GameOpti
     {
         var isCorrect = string.Equals(name, player.AssignedName, StringComparison.OrdinalIgnoreCase);
         _history.Add(new TurnResultDto(
-            TurnKind.Guess, player.Id, player.Nickname, name, YesCount: null, NoCount: null, isCorrect));
+            TurnKind.Guess, player.Id, player.Nickname, name, YesCount: null, NoCount: null, UnclearCount: null, isCorrect));
 
         if (isCorrect)
         {
@@ -110,7 +110,7 @@ internal sealed class Room(string code, string creatorKey, Player host, GameOpti
 
         var player = Players.Find(p => p.Id == CurrentPlayerId)!;
         _history.Add(new TurnResultDto(
-            TurnKind.Timeout, player.Id, player.Nickname, Text: "", YesCount: null, NoCount: null, IsCorrect: null));
+            TurnKind.Timeout, player.Id, player.Nickname, Text: "", YesCount: null, NoCount: null, UnclearCount: null, IsCorrect: null));
         PassTurn();
         return true;
     }
@@ -218,14 +218,15 @@ internal sealed class Room(string code, string creatorKey, Player host, GameOpti
     /// <summary>將目前的票數寫入歷史，並輪到下一位。</summary>
     private void CompleteQuestion(Question question)
     {
-        var yesCount = question.Votes.Values.Count(isYes => isYes);
+        int Count(VoteAnswer answer) => question.Votes.Values.Count(a => a == answer);
         _history.Add(new TurnResultDto(
             TurnKind.Ask,
             question.Asker.Id,
             question.Asker.Nickname,
             question.Text,
-            yesCount,
-            question.Votes.Count - yesCount,
+            Count(VoteAnswer.Yes),
+            Count(VoteAnswer.No),
+            Count(VoteAnswer.Unclear),
             IsCorrect: null));
         CurrentQuestion = null;
         PassTurn();

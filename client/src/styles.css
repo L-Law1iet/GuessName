@@ -353,7 +353,7 @@ button:disabled {
 
 .vote-buttons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.75rem;
 }
 
@@ -395,7 +395,8 @@ button:disabled {
 
 .tally {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
   font-weight: 700;
 }
 

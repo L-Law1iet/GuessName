@@ -25,6 +25,7 @@ public enum GameErrorCode
     QuestionClosed,
     CannotVoteOwnQuestion,
     AlreadyVoted,
+    InvalidVote,
     NotRoundOver,
     NoRoomAvailable,
     InvalidTimeLimit,

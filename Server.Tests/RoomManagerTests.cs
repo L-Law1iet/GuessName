@@ -415,19 +415,19 @@ public class RoomManagerTests
         var id = QuestionId(asked);
         Assert.Equal("我是男生嗎？", asked[0].State.CurrentQuestion!.Text);
 
-        var partial = _rooms.SubmitVote("c2", id, true)[0].State;
+        var partial = _rooms.SubmitVote("c2", id, VoteAnswer.Yes)[0].State;
         Assert.Equal([partial.Players[1].Id], partial.CurrentQuestion!.VotedPlayerIds);
         Assert.Empty(partial.History);
         Assert.Equal("甲", CurrentNickname(partial));
 
-        var done = _rooms.SubmitVote("c3", id, false);
+        var done = _rooms.SubmitVote("c3", id, VoteAnswer.No);
         Assert.Equal(3, done.Count);
         Assert.All(done, u =>
         {
             Assert.Null(u.State.CurrentQuestion);
             Assert.Equal("乙", CurrentNickname(u.State));
             Assert.Equal(
-                new TurnResultDto(TurnKind.Ask, u.State.Players[0].Id, "甲", "我是男生嗎？", 1, 1, null),
+                new TurnResultDto(TurnKind.Ask, u.State.Players[0].Id, "甲", "我是男生嗎？", 1, 1, 0, null),
                 Assert.Single(u.State.History));
         });
     }
@@ -443,7 +443,7 @@ public class RoomManagerTests
             var id = QuestionId(_rooms.AskQuestion(asker, $"問題 {asker}"));
             foreach (var voter in connections.Where(c => c != asker))
             {
-                updates = _rooms.SubmitVote(voter, id, true);
+                updates = _rooms.SubmitVote(voter, id, VoteAnswer.Yes);
             }
         }
 
@@ -465,13 +465,37 @@ public class RoomManagerTests
         AssertError(GameErrorCode.InvalidQuestion, () => _rooms.AskQuestion("c1", " "));
         AssertError(GameErrorCode.InvalidQuestion,
             () => _rooms.AskQuestion("c1", new string('問', _options.MaxQuestionLength + 1)));
-        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c2", 1, true));
+        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c2", 1, VoteAnswer.Yes));
 
         var id = QuestionId(_rooms.AskQuestion("c1", "問題"));
         AssertError(GameErrorCode.QuestionPending, () => _rooms.AskQuestion("c1", "再問"));
-        AssertError(GameErrorCode.CannotVoteOwnQuestion, () => _rooms.SubmitVote("c1", id, true));
-        _rooms.SubmitVote("c2", id, true);
-        AssertError(GameErrorCode.AlreadyVoted, () => _rooms.SubmitVote("c2", id, false));
+        AssertError(GameErrorCode.CannotVoteOwnQuestion, () => _rooms.SubmitVote("c1", id, VoteAnswer.Yes));
+        _rooms.SubmitVote("c2", id, VoteAnswer.Yes);
+        AssertError(GameErrorCode.AlreadyVoted, () => _rooms.SubmitVote("c2", id, VoteAnswer.No));
+    }
+
+    [Fact]
+    public void Unclear_answers_are_counted_separately()
+    {
+        PlayWithThreePlayers();
+        var id = QuestionId(_rooms.AskQuestion("c1", "我是政治人物嗎？"));
+
+        _rooms.SubmitVote("c2", id, VoteAnswer.Unclear);
+        var result = Assert.Single(_rooms.SubmitVote("c3", id, VoteAnswer.Yes)[0].State.History);
+
+        Assert.Equal((1, 0, 1), (result.YesCount, result.NoCount, result.UnclearCount));
+    }
+
+    [Fact]
+    public void Undefined_vote_answer_is_rejected_and_does_not_count_as_voted()
+    {
+        PlayWithThreePlayers();
+        var id = QuestionId(_rooms.AskQuestion("c1", "問題"));
+
+        AssertError(GameErrorCode.InvalidVote, () => _rooms.SubmitVote("c2", id, (VoteAnswer)99));
+
+        var state = _rooms.SubmitVote("c2", id, VoteAnswer.No)[0].State;
+        Assert.Single(state.CurrentQuestion!.VotedPlayerIds);
     }
 
     [Fact]
@@ -481,7 +505,7 @@ public class RoomManagerTests
         var id = QuestionId(_rooms.AskQuestion("c1", "問題"));
         _rooms.Disconnect("c3");
 
-        Assert.NotNull(_rooms.SubmitVote("c2", id, true)[0].State.CurrentQuestion);
+        Assert.NotNull(_rooms.SubmitVote("c2", id, VoteAnswer.Yes)[0].State.CurrentQuestion);
 
         _time.Advance(_options.DisconnectGracePeriod);
         var state = _rooms.RemoveExpiredPlayers()[0].State;
@@ -502,7 +526,7 @@ public class RoomManagerTests
         Assert.Equal("乙", CurrentNickname(state));
 
         _rooms.AskQuestion("c2", "新問題");
-        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c3", oldId, true));
+        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c3", oldId, VoteAnswer.Yes));
     }
 
     [Fact]
@@ -611,8 +635,8 @@ public class RoomManagerTests
         _time.Advance(TimeSpan.FromMinutes(5));
         Assert.Empty(_rooms.AdvanceTimedOutRooms());
 
-        _rooms.SubmitVote("c2", QuestionId(asked), true);
-        var state = _rooms.SubmitVote("c3", QuestionId(asked), true)[0].State;
+        _rooms.SubmitVote("c2", QuestionId(asked), VoteAnswer.Yes);
+        var state = _rooms.SubmitVote("c3", QuestionId(asked), VoteAnswer.Yes)[0].State;
         Assert.Equal(("乙", 30_000), (CurrentNickname(state), state.RemainingMs));
     }
 
@@ -642,7 +666,7 @@ public class RoomManagerTests
 
         _time.Advance(TimeSpan.FromSeconds(seconds - 1));
         // 有人投票不會重新計時。
-        Assert.Equal(1000, _rooms.SubmitVote("c2", QuestionId(asked), true)[0].State.RemainingMs);
+        Assert.Equal(1000, _rooms.SubmitVote("c2", QuestionId(asked), VoteAnswer.Yes)[0].State.RemainingMs);
         Assert.Empty(_rooms.AdvanceTimedOutRooms());
 
         _time.Advance(TimeSpan.FromSeconds(1));
@@ -652,7 +676,7 @@ public class RoomManagerTests
         Assert.Equal((TurnKind.Ask, 1, 0), (result.Kind, result.YesCount, result.NoCount));
         Assert.Null(state.CurrentQuestion);
         Assert.Equal(("乙", 90_000), (CurrentNickname(state), state.RemainingMs));
-        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c3", QuestionId(asked), true));
+        AssertError(GameErrorCode.QuestionClosed, () => _rooms.SubmitVote("c3", QuestionId(asked), VoteAnswer.Yes));
     }
 
     [Fact]
@@ -763,7 +787,7 @@ public class RoomManagerTests
 
         Assert.Equal("乙", CurrentNickname(state));
         Assert.Equal(
-            new TurnResultDto(TurnKind.Guess, state.SelfPlayerId, "甲", "不是這個", null, null, false),
+            new TurnResultDto(TurnKind.Guess, state.SelfPlayerId, "甲", "不是這個", null, null, null, false),
             Assert.Single(state.History));
         Assert.False(state.Players[0].IsFinished);
         Assert.Null(state.Players[0].Rank);
@@ -894,7 +918,7 @@ public class RoomManagerTests
         var id = QuestionId(_rooms.AskQuestion("c0", "問題"));
 
         var results = await Task.WhenAll(Enumerable.Range(1, _options.MaxPlayers - 1)
-            .Select(i => Task.Run(() => _rooms.SubmitVote($"c{i}", id, i % 3 == 0))));
+            .Select(i => Task.Run(() => _rooms.SubmitVote($"c{i}", id, i % 3 == 0 ? VoteAnswer.Yes : VoteAnswer.No))));
 
         var final = Assert.Single(results, r => r[0].State.History.Count == 1)[0].State;
         Assert.Equal((3, 6), (final.History[0].YesCount, final.History[0].NoCount));
