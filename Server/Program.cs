@@ -22,7 +22,18 @@ var app = builder.Build();
 if (Directory.Exists(app.Environment.WebRootPath))
 {
     app.UseDefaultFiles();
-    app.UseStaticFiles();
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        OnPrepareResponse = context =>
+        {
+            // assets 的檔名含內容雜湊，內容一變檔名就跟著變，可以長期快取。
+            // 其他檔案（主要是 index.html）每次都要向伺服器確認，否則更新後瀏覽器會繼續用舊版。
+            context.Context.Response.Headers.CacheControl =
+                context.Context.Request.Path.StartsWithSegments("/assets")
+                    ? "public, max-age=31536000, immutable"
+                    : "no-cache";
+        },
+    });
 }
 
 app.UseRateLimiter();
