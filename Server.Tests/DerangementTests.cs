@@ -59,4 +59,18 @@ public class DerangementTests
     [Fact]
     public void Fewer_than_two_names_is_rejected() =>
         Assert.Throws<ArgumentException>(() => Derangement.Create(["Amy"]));
+
+    [Fact]
+    public void Names_differing_only_in_case_spaces_or_punctuation_count_as_the_same_name()
+    {
+        // 「Jay Chou」與「jay-chou」是同一人，出題的兩人不能互相抽到對方的題目。
+        string[] names = ["Jay Chou", "jay-chou", "孔子", "孟子"];
+        for (var run = 0; run < Runs; run++)
+        {
+            var order = Derangement.Create(names);
+
+            Assert.NotEqual(1, order[0]);
+            Assert.NotEqual(0, order[1]);
+        }
+    }
 }

@@ -64,10 +64,10 @@ internal sealed class Room(string code, string creatorKey, Player host, GameOpti
         CompleteQuestionIfAllVoted();
     }
 
-    /// <summary>比對猜測的人名（不分大小寫）；猜中則排定名次，接著換下一位或結束該局。</summary>
+    /// <summary>比對猜測的人名（見 <see cref="PersonNameComparer"/>）；猜中則排定名次，接著換下一位或結束該局。</summary>
     public void Guess(Player player, string name)
     {
-        var isCorrect = string.Equals(name, player.AssignedName, StringComparison.OrdinalIgnoreCase);
+        var isCorrect = player.AssignedName is { } answer && PersonNameComparer.Instance.Equals(name, answer);
         _history.Add(new TurnResultDto(
             TurnKind.Guess, player.Id, player.Nickname, name, YesCount: null, NoCount: null, UnclearCount: null, isCorrect));
 

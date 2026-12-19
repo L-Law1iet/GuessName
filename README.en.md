@@ -12,7 +12,7 @@ A multiplayer "Who am I?" party game for the browser. Everyone has a name stuck 
 2. Everyone writes down a person's name. The names are dealt out at random, and nobody gets the one they wrote.
 3. On your turn, choose one action:
    - **Ask** a yes-or-no question. Every other player answers "yes", "no" or "don't understand".
-   - **Guess** your name. A correct guess finishes your game; a wrong one passes the turn. Case and surrounding spaces are ignored.
+   - **Guess** your name. A correct guess finishes your game; a wrong one passes the turn. Letter case, spaces and punctuation are ignored, so "Albert Einstein" and "albert-einstein" both count.
 
    The host can set time limits before the game starts. Both are off by default:
    - **Turn** (30, 60 or 90 seconds): if you neither ask nor guess in time, your turn is skipped.

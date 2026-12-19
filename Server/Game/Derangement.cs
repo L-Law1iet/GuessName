@@ -16,7 +16,7 @@ internal static class Derangement
             throw new ArgumentException("錯排至少需要 2 個項目。", nameof(names));
         }
 
-        var comparer = StringComparer.OrdinalIgnoreCase;
+        var comparer = PersonNameComparer.Instance;
         var canAvoidSameName = names.GroupBy(n => n, comparer).Max(g => g.Count()) * 2 <= names.Count;
         var order = Enumerable.Range(0, names.Count).ToArray();
 

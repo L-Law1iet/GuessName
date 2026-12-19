@@ -799,8 +799,8 @@ public class RoomManagerTests
     {
         var names = PlayWithThreePlayersAndPeek();
 
-        // 去除前後空白且不分大小寫。
-        var first = _rooms.GuessName("c1", $"  {names[0].ToUpperInvariant()} ");
+        // 不分大小寫，並忽略空格與標點符號。
+        var first = _rooms.GuessName("c1", $"  {string.Join(" ", names[0].ToUpperInvariant().ToCharArray())}！ ");
         var own = first[0].State;
         Assert.Equal(GamePhase.Playing, own.Phase);
         Assert.Equal("乙", CurrentNickname(own));
