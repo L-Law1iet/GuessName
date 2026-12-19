@@ -145,6 +145,11 @@ button:disabled {
   letter-spacing: 0.3em;
 }
 
+.hint {
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
 .divider {
   margin-top: 1rem;
   color: var(--text-soft);

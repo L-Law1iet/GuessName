@@ -17,7 +17,8 @@ export function Home({ connected, onCreate, onJoin }: HomeProps) {
   const [roomCode, setRoomCode] = useState('')
   const [pending, run] = usePending()
 
-  const canCreate = connected && !pending && nickname.trim() !== ''
+  const hasNickname = nickname.trim() !== ''
+  const canCreate = connected && !pending && hasNickname
   const canJoin = canCreate && roomCode.length === 4
 
   function handleJoin(event: FormEvent) {
@@ -60,9 +61,19 @@ export function Home({ connected, onCreate, onJoin }: HomeProps) {
         </button>
 
         <p className="divider">還沒有房號？</p>
-        <button type="button" disabled={!canCreate} onClick={() => run(() => onCreate(nickname))}>
+        <button
+          type="button"
+          disabled={!canCreate}
+          aria-describedby={hasNickname ? undefined : 'nickname-hint'}
+          onClick={() => run(() => onCreate(nickname))}
+        >
           建立新房間
         </button>
+        {!hasNickname && (
+          <p id="nickname-hint" className="hint">
+            請先在上方輸入暱稱，才能建立或加入房間。
+          </p>
+        )}
       </form>
 
       <footer className="home-footer">
