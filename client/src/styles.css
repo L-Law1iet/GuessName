@@ -430,6 +430,28 @@ button:disabled {
   font-weight: 700;
 }
 
+/* 自己問過的問題置頂整理成一張便利貼，方便推理時對照 */
+.my-questions {
+  margin-bottom: 2rem;
+  padding: 1rem 1.25rem;
+  border-left: 4px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--note);
+  color: var(--note-ink);
+}
+
+.my-questions ol {
+  padding-left: 1.25rem;
+}
+
+.my-questions li {
+  padding: 0.375rem 0;
+}
+
+.my-questions li + li {
+  border-top: 1px solid rgb(59 50 22 / 0.15);
+}
+
 .history li::marker {
   color: var(--text-soft);
 }
